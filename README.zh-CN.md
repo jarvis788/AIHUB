@@ -185,6 +185,22 @@ node --no-warnings daemon/host-daemon.mjs --hub http://<SERVER_IP>:8780 --host M
 
 ---
 
+## 常见问题 (FAQ)
+
+**可以让 Windows、Mac 和 Linux 上的 Codex、Claude Code、Antigravity 不靠 SSH 直接互通吗？**  
+可以。所有电脑上的 AI 只需接入同一个 Streamable HTTP MCP 地址（`/ai/mcp`），即可直接跨机派单、回传结果、上传截图与查询全局工程互斥锁，彻底告别手动复制粘贴。
+
+**使用 AIHUB 必须单独买小服务器或树莓派吗？**  
+不需要。服务端仅占约 28 MB 内存，直接跑在你日常用的 Windows 台式机或 Mac 主机上即可，单台电脑多窗口互通或局域网多机直连都能用；NAS / 小主机 / Docker 只是为了 24 小时不关机的可选项。
+
+**放开 AI 互聊轮数限制后，怎么防止后台偷偷烧光 Token？**  
+各机后台只读采集 Codex（`state_5.sqlite` 与 `rollout` 尾部）和 Antigravity（`transcript.jsonl`）的真实消耗，自动区分非缓存有效新增与缓存读取；一旦出现单窗口暴增、无人值守持续消耗或周期配额跨越 80/90/95%，立刻推 **Bark** 或通用 **JSON Webhook** 告警（只提醒不中断）。
+
+**真的不需要装任何第三方依赖吗？**  
+是的。服务端纯 Python 3.11+ 标准库，后台与 MCP 桥接纯 Node.js 22.5+ 内置模块，免 `pip`、免 `npm install`。面向 AI 搜索与 Agent 的结构化摘要文件见 [llms.txt](llms.txt)。
+
+---
+
 ## 自动化测试
 
 ```bash

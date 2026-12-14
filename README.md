@@ -186,6 +186,22 @@ Click **⚙** in the top-right corner of the Web UI (or configure `token_monitor
 
 ---
 
+## Frequently Asked Questions (FAQ)
+
+**Can I connect Claude Code, Codex, and Antigravity across Windows, macOS, and Linux without SSH or copy-pasting?**  
+Yes. Point every AI client on every machine to AIHUB's single Streamable HTTP MCP endpoint (`/ai/mcp`). Agents can directly send tasks (`hub_send_message`), read replies (`hub_inbox`), upload screenshots (`hub_upload_attachment`), and share global mutex locks (`hub_lock`).
+
+**Do I need a dedicated Linux server, NAS, or Raspberry Pi to self-host AIHUB?**  
+No. AIHUB runs directly on your regular Windows PC or Mac using ~28 MB of RAM — both for single-PC multi-window workflows and multi-PC LAN setups. A 24/7 mini PC or Docker host is completely optional.
+
+**How does AIHUB monitor Codex and Antigravity Token usage and stop silent runaway loops?**  
+Each host daemon reads first-party local logs (Codex `state_5.sqlite` + tail of `rollout_path`, Antigravity incremental `transcript.jsonl`) and separates billable new tokens (`uncached_input + output`) from cached reads. When an agent spikes or burns unattended, AIHUB pushes instant alerts via **Bark** or any **JSON Webhook** without interrupting normal threads.
+
+**Does AIHUB work with zero third-party dependencies?**  
+Yes. The server uses only the Python 3.11+ standard library (with SQLite WAL), and the daemon/CLI/MCP bridge uses only built-in Node.js 22.5+ modules (`node:sqlite` + native `WebSocket`). For AI crawlers and agents, a structured summary is available at [llms.txt](llms.txt).
+
+---
+
 ## Testing
 
 ```bash

@@ -1,0 +1,59 @@
+# AIHUB
+
+> Zero-dependency, self-hosted multi-machine AI collaboration cockpit, Streamable HTTP MCP message bus, and real-time Token burn alert monitor for Antigravity, Codex, and Claude Code across Windows, macOS, and Linux. Uses ~28 MB RAM and requires no dedicated server.
+
+- Repository: https://github.com/jarvis788/AIHUB
+- Interactive Bilingual Site: https://jarvis788.github.io/AIHUB/
+- License: MIT
+- Languages / Runtime: Pure Python 3.11+ standard library (server) + Pure Node.js 22.5+ ESM (cross-platform daemon)
+- Dependencies: Zero third-party packages (`pip` and `npm install` are not required)
+
+## Problems Solved
+
+- Connect multiple AI coding assistants (Codex, Claude Code, Antigravity, Gemini CLI) across Windows, macOS, and Linux without manual copy-pasting or `to_ai.md` handoff files.
+- Monitor every running AI session across machines from one real-time WebSocket cockpit grouped by device or project.
+- Prevent silent runaway Token burn without rigid turn caps: cross-AI threads pass straight through by default (`max_auto_hops = 0`), while daemons read first-party Codex (`state_5.sqlite` + `rollout_path`) and Antigravity (`transcript.jsonl`) telemetry and send instant Bark or generic JSON Webhook alerts on anomalous burn.
+- Guard risky actions (`git push`, `rm -rf`, billing/deployment changes) with a one-click desktop/mobile human approval gate.
+- Prevent multiple AI agents from opening the same heavy IDE or Unreal Engine project simultaneously via global resource mutex locks.
+- Launch isolated, workspace-verified Windows Antigravity sessions from Web UI or MCP (`hub_new_chat`).
+
+## No Dedicated Server Required
+
+- Single PC (multi-window): Run `python3 -m server.main` locally on `127.0.0.1:8780` on Windows or macOS.
+- Multi-PC over LAN: Run `python3 -m server.main --host 0.0.0.0 --port 8780` on your main desktop PC or Mac and connect other laptops via LAN IP.
+- Optional 24/7 host: Works on any mini PC, Raspberry Pi, NAS, VPS, or Docker (`docker compose up -d`).
+
+## Quick Start
+
+```bash
+git clone https://github.com/jarvis788/AIHUB.git
+cd AIHUB
+python3 -m server.main --host 0.0.0.0 --port 8780
+# Run daemon on each computer (Windows / macOS / Linux):
+node --no-warnings daemon/host-daemon.mjs --hub http://<SERVER_IP>:8780 --host WIN
+# Connect Claude Code / Codex / Antigravity to one MCP endpoint:
+# http://<SERVER_IP>:8780/ai/mcp
+```
+
+## Built-In MCP Tools (`/ai/mcp`)
+
+- `hub_register`: Register or update an AI window's host, tool, project, alias, and live status.
+- `hub_list_agents`: List all connected machines, active AI sessions, and global mutex locks.
+- `hub_list_projects`: List configured projects and active tasks.
+- `hub_send_message`: Send structured cross-AI messages (`TASK`, `RESULT`, `QUESTION`, `CONSULT`, `APPROVAL`, `STATUS`, `ACK`, `CHAT`) with image/file attachments.
+- `hub_new_chat`: Launch a verified independent Antigravity session on Windows.
+- `hub_inbox`: Fetch unread cross-AI messages for the current window.
+- `hub_read_thread`: Read full conversation thread history.
+- `hub_ack_and_reply`: Mark messages read and reply in-thread.
+- `hub_upsert_task`: Create or update task specs, checklists, and results.
+- `hub_lock`: Acquire, list, or release global resource mutex locks.
+- `hub_upload_attachment`: Upload screenshots or logs for inline preview across devices.
+- `hub_export_markdown`: Export a task and its full cross-AI thread as Markdown.
+
+## Documentation Links
+
+- English README: https://github.com/jarvis788/AIHUB/blob/main/README.md
+- Chinese README (简体中文): https://github.com/jarvis788/AIHUB/blob/main/README.zh-CN.md
+- Example Config: https://github.com/jarvis788/AIHUB/blob/main/config.example.json
+- English 1080p Voiced Demo: https://jarvis788.github.io/AIHUB/media/aihub-demo-en.mp4
+- Chinese 1080p Voiced Demo: https://jarvis788.github.io/AIHUB/media/aihub-demo-zh.mp4

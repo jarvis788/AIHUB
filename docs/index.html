@@ -3,8 +3,70 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AIHUB — Multi-Machine AI Collaboration Cockpit</title>
-  <meta name="description" content="Zero-dependency multi-machine AI collaboration cockpit & MCP message bus with real-time Token anomaly Bark/Webhook alerts. 28 MB RAM." />
+  <title>AIHUB — Multi-Machine AI Collaboration Cockpit &amp; MCP Hub</title>
+  <meta name="description" content="Zero-dependency multi-machine AI collaboration cockpit &amp; Streamable HTTP MCP message bus for Antigravity, Codex, and Claude Code across Windows, macOS, and Linux, with real-time Token anomaly Bark/Webhook alerts. 28 MB RAM, no dedicated server required." />
+  <meta name="keywords" content="AIHUB, MCP server, multi-agent, Codex, Claude Code, Antigravity, cross-PC AI collaboration, token usage monitor, Bark alert, self-hosted, zero dependencies" />
+  <link rel="canonical" href="https://jarvis788.github.io/AIHUB/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="AIHUB — Multi-Machine AI Collaboration Cockpit &amp; MCP Hub" />
+  <meta property="og:description" content="Connect Antigravity, Codex, and Claude Code across Windows, macOS &amp; Linux in 28 MB RAM. Zero dependencies, direct pass-through, and real-time Token anomaly alerts." />
+  <meta property="og:url" content="https://jarvis788.github.io/AIHUB/" />
+  <meta property="og:image" content="https://jarvis788.github.io/AIHUB/media/01-overview.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="AIHUB — Multi-Machine AI Collaboration Cockpit" />
+  <meta name="twitter:description" content="Zero-dependency MCP message bus &amp; Token burn alert monitor for multi-PC AI coding workflows. Runs on your main Windows/Mac PC in 28 MB RAM." />
+  <meta name="twitter:image" content="https://jarvis788.github.io/AIHUB/media/01-overview.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "AIHUB",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Windows, macOS, Linux",
+    "license": "https://opensource.org/licenses/MIT",
+    "url": "https://jarvis788.github.io/AIHUB/",
+    "codeRepository": "https://github.com/jarvis788/AIHUB",
+    "softwareVersion": "1.0.0",
+    "description": "Zero-dependency multi-machine AI collaboration cockpit and Streamable HTTP MCP message bus connecting Antigravity, Codex, and Claude Code with real-time Token anomaly alerts via Bark or Webhook.",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Do I need a dedicated server or Raspberry Pi to run AIHUB?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No. AIHUB uses only ~28 MB of RAM and runs directly on your main Windows PC or Mac. You can use it on a single PC for multi-window AI handoffs or over LAN using your desktop as host."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How does AIHUB connect Claude Code, Codex, and Antigravity across computers?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "AIHUB provides a unified Streamable HTTP MCP endpoint (/ai/mcp) plus a zero-install Node.js daemon on each machine, enabling direct cross-PC task handoff, screenshot sharing, global resource mutex locks, and independent Windows Antigravity chats."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How does AIHUB prevent runaway Token burn without rigid turn limits?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Cross-AI threads pass straight through by default (max_auto_hops = 0), while daemons read real Codex and Antigravity token telemetry, separating billable new tokens from cached reads and sending instant Bark or JSON Webhook alerts on anomalous spikes."
+        }
+      }
+    ]
+  }
+  </script>
   <style>
     :root {
       --bg: #070c17;
