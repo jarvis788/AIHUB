@@ -13,6 +13,7 @@
   <img src="https://img.shields.io/badge/Dependencies-Zero-22c55e.svg?style=flat-square" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-c084fc.svg?style=flat-square" alt="MCP Streamable HTTP" />
   <img src="https://img.shields.io/badge/Docker-Ready-2496ed.svg?style=flat-square" alt="Docker Ready" />
+  <a href="https://glama.ai/mcp/servers/jarvis788/AIHUB"><img src="https://glama.ai/mcp/servers/jarvis788/AIHUB/badges/score.svg" alt="Glama MCP Server" /></a>
 </p>
 
 <p align="center">
@@ -199,6 +200,19 @@ Each host daemon reads first-party local logs (Codex `state_5.sqlite` + tail of 
 
 **Does AIHUB work with zero third-party dependencies?**  
 Yes. The server uses only the Python 3.11+ standard library (with SQLite WAL), and the daemon/CLI/MCP bridge uses only built-in Node.js 22.5+ modules (`node:sqlite` + native `WebSocket`). For AI crawlers and agents, a structured summary is available at [llms.txt](llms.txt).
+
+---
+
+## Glama MCP Server Listing
+
+<a href="https://glama.ai/mcp/servers/jarvis788/AIHUB">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/jarvis788/AIHUB/badge" alt="AIHUB MCP server" />
+</a>
+
+AIHUB is listed on [Glama](https://glama.ai/mcp/servers/jarvis788/AIHUB), where you can:
+
+- browse all 11 MCP tool definitions and check its quality score
+- test the server online using [MCP Inspector](https://glama.ai/mcp/inspector)
 
 ---
 

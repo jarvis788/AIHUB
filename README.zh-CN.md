@@ -13,6 +13,7 @@
   <img src="https://img.shields.io/badge/Dependencies-Zero-22c55e.svg?style=flat-square" alt="零依赖" />
   <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-c084fc.svg?style=flat-square" alt="MCP Streamable HTTP" />
   <img src="https://img.shields.io/badge/Docker-Ready-2496ed.svg?style=flat-square" alt="Docker Ready" />
+  <a href="https://glama.ai/mcp/servers/jarvis788/AIHUB"><img src="https://glama.ai/mcp/servers/jarvis788/AIHUB/badges/score.svg" alt="Glama MCP Server" /></a>
 </p>
 
 <p align="center">
@@ -198,6 +199,19 @@ node --no-warnings daemon/host-daemon.mjs --hub http://<SERVER_IP>:8780 --host M
 
 **真的不需要装任何第三方依赖吗？**  
 是的。服务端纯 Python 3.11+ 标准库，后台与 MCP 桥接纯 Node.js 22.5+ 内置模块，免 `pip`、免 `npm install`。面向 AI 搜索与 Agent 的结构化摘要文件见 [llms.txt](llms.txt)。
+
+---
+
+## Glama MCP 目录收录
+
+<a href="https://glama.ai/mcp/servers/jarvis788/AIHUB">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/jarvis788/AIHUB/badge" alt="AIHUB MCP server" />
+</a>
+
+AIHUB 已被 [Glama MCP 目录](https://glama.ai/mcp/servers/jarvis788/AIHUB) 收录，你可以在页面上：
+
+- 浏览全部 11 个 MCP 工具定义并查看质量评分
+- 直接使用 [MCP Inspector](https://glama.ai/mcp/inspector) 在线测试服务
 
 ---
 
