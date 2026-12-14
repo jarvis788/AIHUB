@@ -1,0 +1,62 @@
+{
+  "app_title": "AIHUB",
+  "home_link": null,
+  "projects": [
+    {
+      "id": "demo-app",
+      "name": "Demo App",
+      "description": "Example cross-machine project (optional, you can also create projects from the UI)",
+      "win_path": "C:\\Projects\\demo-app",
+      "mac_path": "~/projects/demo-app",
+      "match_keywords": ["demo-app"],
+      "color": "#38bdf8"
+    }
+  ],
+  "hosts": {
+    "WIN": { "name": "Windows", "icon": "💻", "color": "#38bdf8" },
+    "MAC": { "name": "Mac", "icon": "🍎", "color": "#c084fc" },
+    "LINUX": { "name": "Linux", "icon": "🐧", "color": "#34d399" }
+  },
+  "sensitive_keywords": [
+    "git push",
+    "force push",
+    "强制推送",
+    "购买",
+    "付款",
+    "付费",
+    "修改路由",
+    "改代理",
+    "部署上线",
+    "rm -rf"
+  ],
+  "quick_links": [],
+  "token_monitor": {
+    "enabled": true,
+    "bark_url": "",
+    "bark_group": "AIHUB",
+    "webhook_url": "",
+    "public_url": "",
+    "window_minutes": 10,
+    "agent_effective_10m": 300000,
+    "agent_total_10m": 15000000,
+    "unattended_effective_10m": 150000,
+    "unattended_total_10m": 6000000,
+    "unattended_idle_minutes": 15,
+    "unattended_auto_hops": 6,
+    "global_effective_1h": 1500000,
+    "global_total_1h": 60000000,
+    "rate_limit_pcts": [80, 90, 95],
+    "cooldown_minutes": 20
+  },
+  "daemon": {
+    "hub_url": "http://127.0.0.1:8780",
+    "repos": {
+      "WIN": [
+        { "name": "demo-app", "path": "C:\\Projects\\demo-app" }
+      ],
+      "MAC": [
+        { "name": "demo-app", "path": "~/projects/demo-app" }
+      ]
+    }
+  }
+}

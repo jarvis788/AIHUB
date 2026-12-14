@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AIHUB · 多机 AI 任务总览与传话墙</title>
+  <link rel="stylesheet" href="/ai/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Ultra-clean Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-dot" id="wsStatusDot" title="实时连接状态"></span>
+          <span class="brand-title" id="brandTitle">AIHUB</span>
+        </div>
+        <div class="host-pills" id="hostPills"></div>
+        <div class="lock-pills" id="lockPills"></div>
+      </div>
+
+      <div class="topbar-right">
+        <button class="pill-btn token-pill" id="tokenPillBtn" title="点击查看实时 Token 消耗与异常告警记录">
+          📊 <span id="tokenPillText">Token 监控中</span>
+        </button>
+        <button class="pill-btn alert-pill hidden" id="approvalBannerBtn" title="有敏感操作等你拍板">
+          ⚠️ 待拍板 <span id="approvalCount">0</span>
+        </button>
+        <a class="icon-btn hidden" id="homeLinkBtn" href="/" title="返回首页">← 首页</a>
+        <button class="icon-btn" id="btnSettings" title="护栏、Token 监控与项目设置">⚙</button>
+      </div>
+    </header>
+
+    <!-- Mobile Switcher -->
+    <nav class="mobile-tabs">
+      <button class="mob-tab active" data-pane="left">正在做的任务</button>
+      <button class="mob-tab" data-pane="right">AI 之间传话</button>
+    </nav>
+
+    <!-- Simple 2-Column Layout -->
+    <main class="board">
+      <!-- Left: Clear Computer + AI + Prominent Task Name -->
+      <aside class="pane pane-left active" id="paneLeft">
+        <div class="section-bar">
+          <div class="section-title">各设备任务</div>
+          <button class="sm-btn accent" id="btnNewChat" title="在 Windows 上新建 Anti 聊天">＋ 新聊天</button>
+          <div class="seg-toggle">
+            <button class="seg-btn active" data-group="host">按电脑</button>
+            <button class="seg-btn" data-group="project">按项目</button>
+          </div>
+        </div>
+        <div class="task-cards-scroll" id="agentList"></div>
+      </aside>
+
+      <!-- Right: Cross-AI Communication Wall -->
+      <section class="pane pane-right" id="paneRight">
+        <div class="section-bar right-bar">
+          <div class="filter-chips" id="filterChips"></div>
+          <div class="right-bar-actions">
+            <button class="sm-btn hidden" id="btnClearSelect">查看全部对话</button>
+            <button class="sm-btn hidden" id="btnExportMd" title="把当前任务与对话导出为 Markdown 存档">⬇ 导出文档</button>
+          </div>
+        </div>
+
+        <!-- Pending Approvals Bar (shown only when needed) -->
+        <div class="approval-strip hidden" id="approvalStrip"></div>
+
+        <!-- Optional Selected Task Summary Card (shown when clicking a left card) -->
+        <div class="selected-banner hidden" id="selectedBanner"></div>
+
+        <!-- AI-to-AI Messages Feed -->
+        <div class="feed-scroll" id="messageFeed"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Minimal Modal (Settings / Token Monitor / Locks / Host Details) -->
+  <div class="modal-backdrop hidden" id="modalBackdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modalTitle">设置</h3>
+        <button class="modal-close" id="modalClose">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox -->
+  <div class="lightbox hidden" id="lightbox">
+    <img id="lightboxImg" alt="预览大图" />
+    <div class="lightbox-caption" id="lightboxCaption"></div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script type="module" src="/ai/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,444 @@
+"""End-to-end automated test suite for AIHUB (REST, WS, MCP, Guardrails, Token Monitor, Locks, Uploads)."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from server.config import HubConfig
+from server.db import HubDB
+from server.http_server import HubHTTPServer
+from server.hub_service import HubService
+from server.mcp_handler import MCPHandler
+
+
+def http_req(url: str, method: str = "GET", body=None, headers=None):
+    hdrs = dict(headers or {})
+    data = None
+    if body is not None:
+        if isinstance(body, (bytes, bytearray)):
+            data = bytes(body)
+        else:
+            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            hdrs.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            raw = resp.read()
+            ctype = resp.headers.get("Content-Type", "")
+            parsed = json.loads(raw.decode("utf-8")) if "json" in ctype and raw else raw
+            return resp.status, dict(resp.headers), parsed
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except Exception:
+            parsed = raw
+        return e.code, dict(e.headers), parsed
+
+
+async def run_all_tests() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        cfg = HubConfig(
+            host="127.0.0.1",
+            port=18789,
+            db_path=tmp_path / "test.db",
+            uploads_dir=tmp_path / "uploads",
+            static_dir=ROOT / "server" / "static",
+        )
+        db = HubDB(cfg.db_path, config=cfg)
+        hub = HubService(cfg, db)
+        mcp = MCPHandler(hub)
+        srv = HubHTTPServer(cfg, hub, mcp)
+        await srv.start()
+        base = f"http://{cfg.host}:{cfg.port}"
+
+        loop = asyncio.get_running_loop()
+
+        def call(path: str, method="GET", body=None, headers=None):
+            return loop.run_in_executor(None, http_req, base + path, method, body, headers)
+
+        try:
+            # 1. Health & Static UI
+            st, _, health = await call("/api/health")
+            assert st == 200 and health["ok"] is True and health["service"] == "aihub", f"Health failed: {health}"
+
+            st, _, html = await call("/ai/")
+            assert st == 200 and b"AIHUB" in html, "Index HTML missing"
+
+            st, _, js = await call("/ai/app.js")
+            assert st == 200 and b"connectWS" in js, "app.js missing"
+
+            # Create a demo project via REST API
+            st, _, proj = await call(
+                "/api/projects",
+                "POST",
+                {
+                    "id": "demo-app",
+                    "name": "Demo App",
+                    "win_path": r"C:\Projects\DemoApp",
+                    "mac_path": "~/projects/demo-app",
+                    "match_keywords": ["demo-app", "demoapp"],
+                },
+            )
+            assert st == 201 and proj["id"] == "demo-app", f"Create project failed: {proj}"
+
+            # 2. MCP initialize & tools/list
+            st, hdrs, init_res = await call(
+                "/ai/mcp",
+                "POST",
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-03-26",
+                        "clientInfo": {"name": "pytest", "version": "1.0"},
+                    },
+                },
+            )
+            assert st == 200 and init_res["result"]["serverInfo"]["name"] == "aihub"
+            sid = hdrs.get("Mcp-Session-Id", "")
+            assert sid, "Missing Mcp-Session-Id header"
+
+            st, _, list_res = await call(
+                "/ai/mcp",
+                "POST",
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+                {"Mcp-Session-Id": sid},
+            )
+            tool_names = {t["name"] for t in list_res["result"]["tools"]}
+            assert {"hub_register", "hub_send_message", "hub_new_chat", "hub_inbox", "hub_lock", "hub_export_markdown"} <= tool_names
+
+            # 3. Register cross-PC agents (including a custom dynamic host name!)
+            async def mcp_call(tool_name: str, arguments: dict):
+                s, _, r = await call(
+                    "/ai/mcp",
+                    "POST",
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 99,
+                        "method": "tools/call",
+                        "params": {"name": tool_name, "arguments": arguments},
+                    },
+                    {"Mcp-Session-Id": sid},
+                )
+                assert s == 200 and r["result"]["isError"] is False, f"MCP {tool_name} failed: {r}"
+                return json.loads(r["result"]["content"][0]["text"])
+
+            mac_reg = await mcp_call(
+                "hub_register",
+                {
+                    "host": "MAC",
+                    "tool": "Claude",
+                    "alias": "Mac-总控设计",
+                    "workdir": "~/projects/demo-app",
+                    "wake_mode": "claude_resume",
+                    "session_id": "mac-sess-001",
+                    "status": "running",
+                },
+            )
+            win_reg = await mcp_call(
+                "hub_register",
+                {
+                    "host": "WIN",
+                    "tool": "Codex",
+                    "alias": "Win-客户端开发",
+                    "workdir": r"C:\Projects\DemoApp",
+                    "wake_mode": "codex_queue",
+                    "session_id": "win-thread-002",
+                    "status": "idle",
+                },
+            )
+            dev_reg = await mcp_call(
+                "hub_register",
+                {
+                    "host": "DEVBOX",
+                    "tool": "Codex",
+                    "alias": "Linux-构建机",
+                    "workdir": "/srv/demo-app",
+                    "status": "idle",
+                },
+            )
+            m1 = mac_reg["agent"]["short_code"]
+            w1 = win_reg["agent"]["short_code"]
+            d1 = dev_reg["agent"]["short_code"]
+            assert (m1, w1, d1) == ("M1", "W1", "D1"), (m1, w1, d1)
+            assert mac_reg["agent"]["project_id"] == "demo-app"
+            assert win_reg["agent"]["project_id"] == "demo-app"
+            assert dev_reg["agent"]["project_id"] == "demo-app"
+
+            # 4. Create task & send cross-AI message
+            task_res = await mcp_call(
+                "hub_upsert_task",
+                {
+                    "project_id": "demo-app",
+                    "code": "T99",
+                    "title": "验证跨机 AI 自动协作",
+                    "owner_agent_id": win_reg["agent"]["id"],
+                    "spec_md": "检查构建并回传截图",
+                    "checklist": [{"text": "跑回归", "done": True}, {"text": "传对比图", "done": False}],
+                },
+            )
+            task_id = task_res["task"]["id"]
+            thread_id = task_res["task"]["thread_id"]
+
+            # 5. Upload PNG attachment via MCP
+            tiny_png = base64.b64encode(
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+            ).decode("ascii")
+            up_res = await mcp_call(
+                "hub_upload_attachment",
+                {"filename": "check.png", "content_base64": tiny_png},
+            )
+            att = up_res["attachment"]
+            st, _, img_bytes = await call(att["url"])
+            assert st == 200 and img_bytes.startswith(b"\x89PNG"), "Uploaded image not retrievable"
+
+            # 6. Sensitive keyword guardrail still triggers approval gate
+            sens_res = await mcp_call(
+                "hub_send_message",
+                {
+                    "from_agent_id": m1,
+                    "to_agent_id": w1,
+                    "task_id": task_id,
+                    "msg_type": "TASK",
+                    "body_md": "请执行 git push 把改动推到远程",
+                },
+            )
+            sens_msg = sens_res["message"]
+            assert sens_msg["approval_status"] == "pending", f"Expected sensitive block: {sens_msg}"
+            assert "git push" in sens_msg["approval_reason"]
+
+            st, _, approved = await call(f"/api/messages/{sens_msg['id']}/approve", "POST", {})
+            assert st == 200 and approved["approval_status"] == "approved"
+
+            # 7. Default max_auto_hops == 0 -> unlimited direct pass-through (10 consecutive turns!)
+            st, _, cur_settings = await call("/api/settings")
+            assert st == 200 and cur_settings["max_auto_hops"] == 0, cur_settings
+            for i in range(1, 11):
+                frm, to = (m1, w1) if i % 2 == 1 else (w1, m1)
+                r = await mcp_call(
+                    "hub_send_message",
+                    {
+                        "from_agent_id": frm,
+                        "to_agent_id": to,
+                        "thread_id": thread_id,
+                        "msg_type": "CHAT",
+                        "body_md": f"连续直通互聊第 {i} 轮",
+                        "expect_reply": True,
+                    },
+                )
+                assert r["message"]["approval_status"] == "not_required", f"Hop {i} should pass directly: {r}"
+
+            # Optional opt-in hop cap still works when explicitly set > 0, then restore to 0
+            st, _, updated_set = await call("/api/settings", "PATCH", {"max_auto_hops": 12})
+            assert st == 200 and updated_set["max_auto_hops"] == 12
+            st, _, updated_set = await call("/api/settings", "PATCH", {"max_auto_hops": 0})
+            assert st == 200 and updated_set["max_auto_hops"] == 0
+
+            # 8. Token Monitor: baseline zero false alerts, unattended burn, spike, cooldown, escalation, global 1h, quota %
+            pushed = []
+
+            async def fake_notifier(tm_cfg, title, body, details):
+                pushed.append({"title": title, "body": body, "details": details})
+                return True, "bark", "Bark HTTP 200"
+
+            hub.token_monitor.notifier = fake_notifier
+            t0 = time.time()
+
+            # Cold start with 50M existing tokens -> must NOT trigger any false alert
+            w_agent = db.get_agent(win_reg["agent"]["id"])
+            w_agent["meta"] = {
+                "token_usage": {
+                    "total_tokens": 50_000_000,
+                    "effective_tokens": 2_000_000,
+                    "output_tokens": 500_000,
+                    "rate_limit_used_pct": 60.0,
+                }
+            }
+            alerts0 = await hub.token_monitor.ingest_host_agents("WIN", [w_agent], now_epoch=t0)
+            assert alerts0 == [] and len(pushed) == 0, f"Cold start false alert: {pushed}"
+
+            # Normal small burn (+20K eff) -> still no alert
+            w_agent["meta"]["token_usage"]["total_tokens"] = 50_200_000
+            w_agent["meta"]["token_usage"]["effective_tokens"] = 2_020_000
+            w_agent["meta"]["token_usage"]["output_tokens"] = 505_000
+            alerts1 = await hub.token_monitor.ingest_host_agents("WIN", [w_agent], now_epoch=t0 + 30)
+            assert alerts1 == [] and len(pushed) == 0, f"Small burn false alert: {pushed}"
+
+            # Unattended auto-chat burn: thread already has 10 auto_hops >= 6, burn reaches +160K eff -> unattended_burn!
+            w_agent["meta"]["token_usage"]["total_tokens"] = 52_000_000
+            w_agent["meta"]["token_usage"]["effective_tokens"] = 2_160_000
+            w_agent["meta"]["token_usage"]["output_tokens"] = 540_000
+            alerts2 = await hub.token_monitor.ingest_host_agents("WIN", [w_agent], now_epoch=t0 + 60)
+            assert len(alerts2) == 1 and alerts2[0]["rule_id"] == "unattended_burn", alerts2
+
+            # Cooldown prevents duplicate unattended alert on slight extra burn (+10K)
+            w_agent["meta"]["token_usage"]["total_tokens"] = 52_100_000
+            w_agent["meta"]["token_usage"]["effective_tokens"] = 2_170_000
+            alerts3 = await hub.token_monitor.ingest_host_agents("WIN", [w_agent], now_epoch=t0 + 90)
+            assert alerts3 == [], f"Cooldown failed: {alerts3}"
+
+            # Spike burn (+350K total in 10m) + Codex quota hits 82% -> triggers agent_spike AND rate_limit_80!
+            w_agent["meta"]["token_usage"]["total_tokens"] = 54_000_000
+            w_agent["meta"]["token_usage"]["effective_tokens"] = 2_350_000
+            w_agent["meta"]["token_usage"]["output_tokens"] = 600_000
+            w_agent["meta"]["token_usage"]["rate_limit_used_pct"] = 82.0
+            alerts4 = await hub.token_monitor.ingest_host_agents("WIN", [w_agent], now_epoch=t0 + 120)
+            rule_ids4 = {a["rule_id"] for a in alerts4}
+            assert "agent_spike" in rule_ids4 and "rate_limit_80" in rule_ids4, rule_ids4
+
+            # Escalation (>2x spike) + global 1h threshold (+1.6M eff) -> triggers global_hourly!
+            w_agent["meta"]["token_usage"]["total_tokens"] = 70_000_000
+            w_agent["meta"]["token_usage"]["effective_tokens"] = 3_600_000
+            alerts5 = await hub.token_monitor.ingest_host_agents("WIN", [w_agent], now_epoch=t0 + 180)
+            rule_ids5 = {a["rule_id"] for a in alerts5}
+            assert "global_hourly" in rule_ids5, rule_ids5
+
+            # REST endpoints: /api/tokens/summary & /api/tokens/test-alert
+            st, _, tok_sum = await call("/api/tokens/summary")
+            assert st == 200 and tok_sum["global"]["delta_effective_1h"] >= 1_600_000, tok_sum
+            st, _, test_al = await call("/api/tokens/test-alert", "POST", {})
+            assert st == 200 and test_al["ok"] is True and test_al["channel"] == "bark", test_al
+
+            # 9. Silent ACK does not wake target
+            ack_res = await mcp_call(
+                "hub_send_message",
+                {
+                    "from_agent_id": w1,
+                    "to_agent_id": m1,
+                    "thread_id": thread_id,
+                    "msg_type": "ACK",
+                    "body_md": "收到已归档",
+                    "expect_reply": False,
+                },
+            )
+            assert ack_res["message"]["deliveries"][0]["state"] == "stored_no_wake"
+
+            # 10. Global mutex lock & conflict detection
+            lk1 = await mcp_call(
+                "hub_lock",
+                {
+                    "action": "acquire",
+                    "resource": r"ue:C:\Projects\DemoApp",
+                    "owner_agent_id": w1,
+                    "reason": "跑回归测试",
+                },
+            )
+            assert lk1["ok"] is True
+
+            lk2 = await mcp_call(
+                "hub_lock",
+                {
+                    "action": "acquire",
+                    "resource": r"ue:C:\Projects\DemoApp",
+                    "owner_agent_id": m1,
+                    "reason": "尝试抢占",
+                },
+            )
+            assert lk2["ok"] is False and lk2["conflict"] is True
+
+            # 11. Inbox & Markdown Export
+            inbox = await mcp_call("hub_inbox", {"agent_id": w1})
+            assert inbox["unread_count"] >= 1
+            exp = await mcp_call("hub_export_markdown", {"task_id": task_id})
+            assert "# [T99] 验证跨机 AI 自动协作" in exp["markdown"]
+
+            # 12. Test Node.js mcp-bridge.mjs stdio <-> HTTP live against this test server!
+            bridge_cmd = [
+                "node",
+                str(ROOT / "daemon" / "mcp-bridge.mjs"),
+                "--url",
+                f"{base}/ai/mcp",
+            ]
+            init_line = json.dumps({
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "initialize",
+                "params": {"protocolVersion": "2025-03-26", "clientInfo": {"name": "bridge-test", "version": "1.0"}},
+            }) + "\n"
+            list_line = json.dumps({"jsonrpc": "2.0", "id": 8, "method": "tools/list", "params": {}}) + "\n"
+            proc = await loop.run_in_executor(
+                None,
+                lambda: subprocess.run(
+                    bridge_cmd,
+                    input=(init_line + list_line).encode("utf-8"),
+                    capture_output=True,
+                    timeout=10,
+                ),
+            )
+            assert proc.returncode == 0, f"mcp-bridge failed: {proc.stderr.decode('utf-8', 'replace')}"
+            bridge_lines = [json.loads(x) for x in proc.stdout.decode("utf-8").splitlines() if x.strip()]
+            assert len(bridge_lines) == 2 and bridge_lines[0]["id"] == 7 and bridge_lines[1]["id"] == 8
+
+            # 13. Test Node.js hub-cli.mjs status against test server
+            cli_proc = await loop.run_in_executor(
+                None,
+                lambda: subprocess.run(
+                    ["node", str(ROOT / "daemon" / "hub-cli.mjs"), "status", "--hub", base],
+                    capture_output=True,
+                    timeout=10,
+                ),
+            )
+            assert cli_proc.returncode == 0 and "Win-客户端开发" in cli_proc.stdout.decode("utf-8")
+
+            # 14. Test live host-daemon.mjs WebSocket handshake + real host_sync + token_usage
+            daemon_proc = subprocess.Popen(
+                [
+                    "node",
+                    str(ROOT / "daemon" / "host-daemon.mjs"),
+                    "--hub",
+                    base,
+                    "--host",
+                    "WIN",
+                    "--interval",
+                    "10000",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            try:
+                synced = False
+                for _ in range(25):
+                    await asyncio.sleep(0.3)
+                    snap = hub.get_snapshot()
+                    win_host = next((h for h in snap["hosts"] if h["host_id"] == "WIN"), None)
+                    if win_host and win_host["online"] and win_host["hostname"]:
+                        synced = True
+                        break
+                assert synced, f"Windows host-daemon failed to sync over WS; hosts={hub.get_snapshot()['hosts']}"
+                snap = hub.get_snapshot()
+                win_agents = [a for a in snap["agents"] if a["host"] == "WIN" and a["source"] == "daemon"]
+                with_tok = [a for a in win_agents if isinstance(a.get("meta"), dict) and a["meta"].get("token_usage")]
+                print(
+                    f"WS Daemon Sync OK: host={snap['hosts'][0]['hostname']}, "
+                    f"discovered_win_agents={len(win_agents)}, with_token_usage={len(with_tok)}"
+                )
+            finally:
+                daemon_proc.terminate()
+                try:
+                    daemon_proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    daemon_proc.kill()
+
+            print("ALL 14 END-TO-END TESTS PASSED!")
+        finally:
+            await srv.stop()
+            db.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(run_all_tests())

@@ -1,0 +1,30 @@
+# Local & private configuration (never commit personal IPs, paths, or push keys)
+config.local.json
+config.json
+*.local.*
+.env
+.env.*
+
+# Runtime state, databases, uploads, and logs
+data/
+uploads/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-*
+*.log
+daemon/run-win-daemon.ps1
+
+# Python & Node artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+node_modules/
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

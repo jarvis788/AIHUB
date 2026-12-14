@@ -1,0 +1,17 @@
+[Unit]
+Description=AIHUB (Multi-Machine Multi-AI Collaboration Server)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ai-hub
+Environment=AI_HUB_HOST=127.0.0.1
+Environment=AI_HUB_PORT=8780
+Environment=AI_HUB_DATA_DIR=/var/lib/ai-hub
+ExecStart=/usr/bin/python3 -m server.main
+Restart=always
+RestartSec=3
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

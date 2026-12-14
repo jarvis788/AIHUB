@@ -1,0 +1,21 @@
+services:
+  aihub:
+    build: .
+    container_name: aihub
+    restart: unless-stopped
+    ports:
+      - "8780:8780"
+    volumes:
+      - ./data:/data
+      # Optional: mount your own config.json (copied from config.example.json)
+      # - ./config.json:/app/config.json:ro
+    environment:
+      - AI_HUB_HOST=0.0.0.0
+      - AI_HUB_PORT=8780
+      - AI_HUB_DATA_DIR=/data
+      # Strongly recommended if exposed beyond localhost:
+      # - AI_HUB_TOKEN=change-me-to-a-strong-random-token
+      # Optional Bark / Webhook alert endpoints:
+      # - AI_HUB_BARK_URL=https://api.day.app/YOUR_BARK_KEY
+      # - AI_HUB_WEBHOOK_URL=
+      # - AI_HUB_PUBLIC_URL=http://your-server:8780/ai/
