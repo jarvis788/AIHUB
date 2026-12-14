@@ -35,9 +35,7 @@ https://github.com/user-attachments/assets/46d55c00-c7ef-45b8-9f02-74ea235a2897
 
 ## 为什么做 AIHUB？
 
-当你同时在 Windows 主力机、Mac 和 Linux 服务器上跑多个 AI 编程窗口（Antigravity、Codex、Claude Code）时，很快会变成 AI 之间的**“人工复制粘贴工具”**——来回切电脑传任务书、分不清哪个窗口在干嘛、担心后台 AI 莫名烧空 Token，或者一不小心撞开同一个重型工程。
-
-**AIHUB** 用一个极轻的自托管服务端 + 统一 **MCP 协议**彻底解决这些问题：
+多终端同时用多个 AI 写代码时，告别不停复制粘贴、跟不上进度和繁琐 SSH 配置 —— 用一个零依赖 MCP 一次性搞定。
 
 | 日常痛点 | 传统手工方式 | 使用 **AIHUB** 之后 |
 |---|---|---|

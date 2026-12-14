@@ -35,9 +35,7 @@ https://github.com/user-attachments/assets/faa50567-5b6b-48e0-ae00-508a596afdf4
 
 ## Why AIHUB?
 
-Running multiple AI coding agents across a Windows workstation, a Mac, and a Linux build server quickly turns **you** into a human clipboard — copying task specs between windows, wondering which terminal is still running, worrying about silent runaway token burn, or accidentally opening the same heavy IDE/engine project twice.
-
-**AIHUB** solves this with a single, ultra-lightweight self-hosted server and native **MCP (Model Context Protocol)** tools:
+Stop copy-pasting across AI windows, losing track of running tasks, or fighting SSH configs — one zero-dependency MCP solves it all.
 
 | Everyday Pain Point | Traditional Workflow | With **AIHUB** |
 |---|---|---|
