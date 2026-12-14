@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AIHUB — Multi-Machine AI Collaboration Cockpit</title>
+  <meta name="description" content="Zero-dependency multi-machine AI collaboration cockpit & MCP message bus with real-time Token anomaly Bark/Webhook alerts. 28 MB RAM." />
+  <style>
+    :root {
+      --bg: #070c17;
+      --panel: #0f172a;
+      --card: #151f33;
+      --border: #24334f;
+      --border-hi: #38507a;
+      --text: #f1f5fb;
+      --sub: #9eb0cc;
+      --muted: #6e81a3;
+      --sky: #38bdf8;
+      --purp: #c084fc;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background:
+        radial-gradient(circle at 15% 10%, rgba(56,189,248,0.16), transparent 38%),
+        radial-gradient(circle at 85% 22%, rgba(192,132,252,0.14), transparent 40%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      line-height: 1.6;
+    }
+    a { color: var(--sky); text-decoration: none; }
+    .nav {
+      position: sticky; top: 0; z-index: 40;
+      backdrop-filter: blur(12px);
+      background: rgba(7, 12, 23, 0.85);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1120px; margin: 0 auto; padding: 14px 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; color: #fff; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 8px 16px; border-radius: 9px; font-size: 14px; font-weight: 600;
+      border: 1px solid var(--border-hi); background: var(--card); color: var(--text);
+      cursor: pointer; transition: 0.15s;
+    }
+    .btn:hover { background: #1c2a44; border-color: var(--sky); }
+    .btn.primary {
+      background: linear-gradient(90deg, #0284c7, #6366f1);
+      border-color: transparent; color: #fff;
+    }
+    .btn.primary:hover { filter: brightness(1.1); }
+    .lang-pill {
+      display: inline-flex; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 9px; padding: 2px;
+    }
+    .lang-btn {
+      border: none; background: transparent; color: var(--sub);
+      padding: 5px 12px; border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .lang-btn.active { background: var(--card); color: #fff; }
+
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 54px 20px 80px; }
+    .hero { text-align: center; max-width: 880px; margin: 0 auto 44px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 16px; border-radius: 999px; font-size: 13px; font-weight: 700;
+      background: rgba(56,189,248,0.13); border: 1px solid rgba(56,189,248,0.4); color: #7dd3fc;
+      margin-bottom: 18px;
+    }
+    h1 {
+      font-size: clamp(34px, 5vw, 54px); font-weight: 850; line-height: 1.14;
+      background: linear-gradient(90deg, #fff 0%, #bae6fd 58%, #d8b4fe 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 16px;
+    }
+    .lead { font-size: 18px; color: var(--sub); margin-bottom: 26px; }
+    .hero-cta { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+
+    .video-shell {
+      background: var(--panel); border: 1px solid var(--border-hi); border-radius: 18px;
+      padding: 14px; box-shadow: 0 28px 80px rgba(0,0,0,0.55); margin-bottom: 64px;
+    }
+    .video-shell video {
+      width: 100%; border-radius: 12px; display: block; background: #000;
+      aspect-ratio: 16 / 9;
+    }
+    .video-note {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+      gap: 10px; padding: 12px 6px 2px; font-size: 13.5px; color: var(--sub);
+    }
+
+    h2 { font-size: 28px; font-weight: 800; margin-bottom: 18px; color: #fff; }
+    .section { margin-bottom: 64px; }
+    .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 22px; transition: border-color 0.15s;
+    }
+    .card:hover { border-color: var(--border-hi); }
+    .card-ico { font-size: 26px; margin-bottom: 10px; }
+    .card h3 { font-size: 18px; margin-bottom: 8px; color: #fff; }
+    .card p { font-size: 14.5px; color: var(--sub); }
+
+    .code-card {
+      background: #0b1120; border: 1px solid var(--border); border-radius: 14px;
+      overflow: hidden; margin-bottom: 16px;
+    }
+    .code-head {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 16px; background: #131c31; border-bottom: 1px solid var(--border);
+      font-size: 13px; color: var(--sub); font-weight: 600;
+    }
+    .copy-btn {
+      background: var(--card); border: 1px solid var(--border-hi); color: #bae6fd;
+      padding: 4px 10px; border-radius: 6px; font-size: 12px; cursor: pointer;
+    }
+    .copy-btn:hover { border-color: var(--sky); }
+    pre {
+      padding: 16px 18px; overflow-x: auto; font-size: 13.5px; line-height: 1.65;
+      font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace; color: #e2e8f0;
+    }
+
+    .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 18px; }
+    @media (max-width: 520px) { .shots { grid-template-columns: 1fr; } }
+    .shot {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      overflow: hidden; cursor: zoom-in;
+    }
+    .shot img { width: 100%; display: block; }
+    .shot-cap { padding: 11px 14px; font-size: 13.5px; color: var(--sub); border-top: 1px solid var(--border); }
+
+    .lightbox {
+      position: fixed; inset: 0; z-index: 90; background: rgba(2, 6, 15, 0.92);
+      display: none; align-items: center; justify-content: center; padding: 20px; cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 95vw; max-height: 90vh; border-radius: 10px; }
+
+    footer {
+      border-top: 1px solid var(--border); padding-top: 26px; text-align: center;
+      color: var(--muted); font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="nav-inner">
+      <div class="brand"><span class="dot"></span><span>AIHUB</span></div>
+      <div class="nav-actions">
+        <div class="lang-pill" role="group" aria-label="Language">
+          <button class="lang-btn" id="btnEn" onclick="setLang('en')">English</button>
+          <button class="lang-btn" id="btnZh" onclick="setLang('zh')">简体中文</button>
+        </div>
+        <a class="btn primary" href="https://github.com/jarvis788/AIHUB" target="_blank" rel="noreferrer" id="navGithub">★ GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="badge" id="heroBadge">MIT Open Source · Zero Dependencies · 28 MB RAM</div>
+      <h1 id="heroTitle">Multi-Machine AI Collaboration Cockpit</h1>
+      <p class="lead" id="heroLead">Unify Antigravity, Codex, and Claude Code across Windows, macOS, and Linux — with one MCP endpoint, direct pass-through, and real-time Token anomaly alerts.</p>
+      <div class="hero-cta">
+        <a class="btn primary" href="#quickstart" id="ctaStart">🚀 3-Minute Quick Start</a>
+        <a class="btn" href="https://github.com/jarvis788/AIHUB" target="_blank" rel="noreferrer" id="ctaRepo">⭐ Star on GitHub</a>
+      </div>
+    </section>
+
+    <section class="video-shell">
+      <video id="demoVideo" controls playsinline preload="metadata" poster="media/01-overview.png">
+        <source id="demoVideoSrc" src="media/aihub-demo-en.mp4" type="video/mp4" />
+      </video>
+      <div class="video-note">
+        <span id="videoCaption">🎬 1080p Voiced Walkthrough (auto-matched to your browser language)</span>
+        <span id="videoAltWrap"></span>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 id="featHeading">Why Developers Self-Host AIHUB</h2>
+      <div class="grid3" id="featGrid"></div>
+    </section>
+
+    <section class="section" id="quickstart">
+      <h2 id="qsHeading">🚀 3-Step Quick Start</h2>
+      <div id="qsBlocks"></div>
+    </section>
+
+    <section class="section">
+      <h2 id="shotHeading">Screenshots</h2>
+      <div class="shots" id="shotGrid"></div>
+    </section>
+
+    <footer id="footerText">
+      AIHUB · Released under the MIT License · Pure Python 3.11+ &amp; Node.js 22.5+
+    </footer>
+  </main>
+
+  <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
+    <img id="lightboxImg" alt="Preview" />
+  </div>
+
+  <script>
+    const COPY = {
+      en: {
+        htmlLang: "en",
+        docTitle: "AIHUB — Multi-Machine AI Collaboration Cockpit",
+        navGithub: "★ Star on GitHub",
+        heroBadge: "MIT Open Source · Zero Dependencies · 28 MB RAM",
+        heroTitle: "Multi-Machine AI Collaboration Cockpit",
+        heroLead: "Unify Antigravity, Codex, and Claude Code across Windows, macOS, and Linux — one Streamable HTTP MCP bus, direct pass-through, and real-time Bark / Webhook Token anomaly alerts.",
+        ctaStart: "🚀 3-Minute Quick Start",
+        ctaRepo: "⭐ View on GitHub",
+        videoFile: "media/aihub-demo-en.mp4",
+        videoCaption: "🎬 1080p English Voiced Walkthrough (auto-matched to your browser language)",
+        videoAltHtml: 'Switch track: <a href="javascript:void(0)" onclick="setLang(\'zh\')">中文配音版</a> · <a href="media/aihub-demo-en.mp4" download>Download MP4</a>',
+        featHeading: "Why Self-Host AIHUB",
+        features: [
+          ["⚡", "Zero Dependencies · 28 MB RAM", "Pure Python 3.11 stdlib server + pure Node.js 22.5 ESM daemon. No pip, no npm install — runs smoothly on a Raspberry Pi, mini PC, VPS, or Docker."],
+          ["🔁", "Cross-PC MCP Message Bus", "Connect every AI window to /ai/mcp to dispatch tasks, share screenshots, export Markdown archives, and coordinate global editor mutex locks."],
+          ["🚀", "Direct Pass-Through by Default", "No rigid turn caps interrupting long sessions (max_auto_hops = 0 by default), while high-risk actions like git push pause for one-click human approval."],
+          ["📊", "Real First-Party Token Telemetry", "Reads real token logs from Codex and Antigravity, separating billable new tokens (uncached + output) from cached reads to prevent false alarms."],
+          ["🔔", "Instant Bark & Webhook Alerts", "4 smart anomaly rules (single-agent spike, unattended burn, fleet hourly cap, quota milestones) push instant alerts without blocking your workflow."],
+          ["🪟", "Isolated Windows New Chat", "Launch a clean, workspace-verified Antigravity conversation on Windows from Web UI or MCP hub_new_chat without touching existing chats."],
+        ],
+        qsHeading: "🚀 3-Step Quick Start",
+        qs: [
+          ["1. Start Server (Pure Python or Docker Compose)", "git clone https://github.com/jarvis788/AIHUB.git\ncd AIHUB\npython3 -m server.main --host 0.0.0.0 --port 8780\n# Or with Docker:\ndocker compose up -d --build"],
+          ["2. Run Zero-Install Daemon on Each Computer", "# Windows\nnode --no-warnings daemon/host-daemon.mjs --hub http://<SERVER_IP>:8780 --host WIN\n# macOS / Linux (supports any custom host name)\nnode --no-warnings daemon/host-daemon.mjs --hub http://<SERVER_IP>:8780 --host MAC"],
+          ["3. Connect Claude Code / Codex / Antigravity to One MCP URL", "# Claude Code\nclaude mcp add --transport http home-ai-hub http://<SERVER_IP>:8780/ai/mcp\n# Codex CLI\ncodex mcp add home-ai-hub -- node \"/path/to/AIHUB/daemon/mcp-bridge.mjs\" --url http://<SERVER_IP>:8780/ai/mcp"],
+        ],
+        copyLabel: "Copy",
+        copiedLabel: "Copied!",
+        shotHeading: "Real Interface Screenshots",
+        shots: [
+          ["media/01-overview.png", "Multi-Machine Overview, Cross-AI Wall & High-Risk Approval Gate"],
+          ["media/02-token-monitor.png", "Real-Time Token Monitor, Quota Level & Bark Alert History"],
+          ["media/03-settings.png", "Online Settings: Direct Pass-Through, Bark/Webhook & Projects"],
+          ["media/04-new-chat.png", "Independent Windows Antigravity New Chat Launcher"],
+        ],
+        footer: 'AIHUB · MIT License · <a href="https://github.com/jarvis788/AIHUB">github.com/jarvis788/AIHUB</a>',
+      },
+      zh: {
+        htmlLang: "zh-CN",
+        docTitle: "AIHUB — 多机多 AI 统一协作中枢",
+        navGithub: "★ GitHub 仓库",
+        heroBadge: "MIT 开源 · 零第三方依赖 · 仅占 28 MB 内存",
+        heroTitle: "多机多 AI 统一协作中枢",
+        heroLead: "把 Windows、macOS、Linux 上的 Antigravity、Codex、Claude Code 连成一体 —— 统一 MCP 传话、默认直通放行、真实 Token 异常 Bark / Webhook 秒级预警。",
+        ctaStart: "🚀 3 分钟快速上手",
+        ctaRepo: "⭐ 前往 GitHub 点 Star",
+        videoFile: "media/aihub-demo-zh.mp4",
+        videoCaption: "🎬 1080p 中文男声配音演示（已按你的浏览器语言自动切换）",
+        videoAltHtml: '切换版本：<a href="javascript:void(0)" onclick="setLang(\'en\')">English Voiced</a> · <a href="media/aihub-demo-zh.mp4" download>下载 MP4</a>',
+        featHeading: "为什么自托管 AIHUB",
+        features: [
+          ["⚡", "纯标准库零依赖 · 28 MB 内存", "纯 Python 3.11 服务端 + 纯 Node.js 22.5 后台，免 pip / 免 npm install，树莓派、小主机或 Docker 30 秒跑起。"],
+          ["🔁", "跨电脑 MCP 直接传话", "所有 AI 共用一个 /ai/mcp 端点，直接派单、交稿、传截图、导出 Markdown，并自动维护全局工程互斥锁。"],
+          ["🚀", "默认直通放行 · 高危拍板", "默认取消互聊轮数上限（max_auto_hops = 0），不打断协作；命中 git push / 删库 / 付款等高危动作立刻弹拍板按钮。"],
+          ["📊", "真实第一手 Token 遥测", "只读采集 Codex 与 Antigravity 的真实日志，精准区分「非缓存有效新增」与「缓存读取」，杜绝长对话误报。"],
+          ["🔔", "Bark / Webhook 异常秒推", "单窗口暴增、无人值守持续燃烧、全设备小时总耗、配额跨越 80/90/95% 立即推送手机，只提醒不拦截。"],
+          ["🪟", "Windows 独立新聊天", "从网页或 MCP 一键在 Windows 拉起全新 Antigravity 会话，核对目录后精准投递首信，绝不污染旧窗口。"],
+        ],
+        qsHeading: "🚀 3 分钟快速上手",
+        qs: [
+          ["1. 启动零依赖服务端（纯 Python 或 Docker Compose）", "git clone https://github.com/jarvis788/AIHUB.git\ncd AIHUB\npython3 -m server.main --host 0.0.0.0 --port 8780\n# 或一行 Docker 启动：\ndocker compose up -d --build"],
+          ["2. 在每台电脑运行零安装轻量后台", "# Windows\nnode --no-warnings daemon/host-daemon.mjs --hub http://<SERVER_IP>:8780 --host WIN\n# macOS / Linux（--host 支持任意自定义设备名）\nnode --no-warnings daemon/host-daemon.mjs --hub http://<SERVER_IP>:8780 --host MAC"],
+          ["3. 给所有 AI 客户端接入同一个 MCP 端点", "# Claude Code\nclaude mcp add --transport http home-ai-hub http://<SERVER_IP>:8780/ai/mcp\n# Codex CLI\ncodex mcp add home-ai-hub -- node \"/path/to/AIHUB/daemon/mcp-bridge.mjs\" --url http://<SERVER_IP>:8780/ai/mcp"],
+        ],
+        copyLabel: "复制",
+        copiedLabel: "已复制",
+        shotHeading: "实机界面截图（点击查看大图）",
+        shots: [
+          ["media/01-overview.png", "多设备任务总览、跨 AI 传话墙与高危审批拍板"],
+          ["media/02-token-monitor.png", "实时 Token 消耗监控、配额水位与 Bark 告警记录"],
+          ["media/03-settings.png", "在线配置：取消限轮、Bark/Webhook 推送与项目管理"],
+          ["media/04-new-chat.png", "Windows 独立 Antigravity 新聊天一键发起"],
+        ],
+        footer: 'AIHUB · MIT 开源协议 · <a href="https://github.com/jarvis788/AIHUB">github.com/jarvis788/AIHUB</a>',
+      },
+    };
+
+    function detectLang() {
+      const q = new URLSearchParams(location.search).get("lang");
+      if (q === "zh" || q === "en") return q;
+      const saved = localStorage.getItem("aihub_site_lang");
+      if (saved === "zh" || saved === "en") return saved;
+      const langs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"];
+      return langs.some((l) => /^zh\b/i.test(l)) ? "zh" : "en";
+    }
+
+    function setLang(lang, save = true) {
+      const c = COPY[lang] || COPY.en;
+      if (save) localStorage.setItem("aihub_site_lang", lang);
+      document.documentElement.lang = c.htmlLang;
+      document.title = c.docTitle;
+      document.getElementById("btnEn").classList.toggle("active", lang === "en");
+      document.getElementById("btnZh").classList.toggle("active", lang === "zh");
+      document.getElementById("navGithub").textContent = c.navGithub;
+      document.getElementById("heroBadge").textContent = c.heroBadge;
+      document.getElementById("heroTitle").textContent = c.heroTitle;
+      document.getElementById("heroLead").textContent = c.heroLead;
+      document.getElementById("ctaStart").textContent = c.ctaStart;
+      document.getElementById("ctaRepo").textContent = c.ctaRepo;
+      document.getElementById("videoCaption").textContent = c.videoCaption;
+      document.getElementById("videoAltWrap").innerHTML = c.videoAltHtml;
+
+      const vid = document.getElementById("demoVideo");
+      const src = document.getElementById("demoVideoSrc");
+      if (src.getAttribute("src") !== c.videoFile) {
+        src.setAttribute("src", c.videoFile);
+        vid.load();
+      }
+
+      document.getElementById("featHeading").textContent = c.featHeading;
+      document.getElementById("featGrid").innerHTML = c.features
+        .map(([ico, title, desc]) => `<div class="card"><div class="card-ico">${ico}</div><h3>${title}</h3><p>${desc}</p></div>`)
+        .join("");
+
+      document.getElementById("qsHeading").textContent = c.qsHeading;
+      document.getElementById("qsBlocks").innerHTML = c.qs
+        .map(([title, code], i) => `
+          <div class="code-card">
+            <div class="code-head">
+              <span>${title}</span>
+              <button class="copy-btn" data-idx="${i}">${c.copyLabel}</button>
+            </div>
+            <pre><code>${code.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</code></pre>
+          </div>
+        `).join("");
+      document.querySelectorAll(".copy-btn").forEach((b) => {
+        b.onclick = async () => {
+          await navigator.clipboard.writeText(c.qs[Number(b.dataset.idx)][1]);
+          b.textContent = c.copiedLabel;
+          setTimeout(() => (b.textContent = c.copyLabel), 1600);
+        };
+      });
+
+      document.getElementById("shotHeading").textContent = c.shotHeading;
+      document.getElementById("shotGrid").innerHTML = c.shots
+        .map(([srcUrl, cap]) => `
+          <figure class="shot" onclick="openBox('${srcUrl}')">
+            <img src="${srcUrl}" alt="${cap}" loading="lazy" />
+            <figcaption class="shot-cap">${cap}</figcaption>
+          </figure>
+        `).join("");
+
+      document.getElementById("footerText").innerHTML = c.footer;
+    }
+
+    function openBox(url) {
+      document.getElementById("lightboxImg").src = url;
+      document.getElementById("lightbox").classList.add("open");
+    }
+
+    setLang(detectLang(), false);
+  </script>
+</body>
+</html>

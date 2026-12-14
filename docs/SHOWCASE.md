@@ -19,7 +19,7 @@ GitHub README 对仓库内的相对路径 `.mp4` 只显示下载链接，想在�
 
 1. 先把本仓库推送到 GitHub；
 2. 在 GitHub 网页打开 `README.md` 点右上角铅笔 **Edit**；
-3. 把本地的 `docs/media/aihub-demo.mp4` 直接**拖进网页编辑框**，等进度条上传完毕，GitHub 会自动生成一行类似 `https://github.com/user-attachments/assets/xxxxxxxx-...` 的链接；
+3. 把本地的 `docs/media/aihub-demo-en.mp4`（英文版）和 `docs/media/aihub-demo-zh.mp4`（中文版）分别**拖进对应 README 的网页编辑框**，等进度条上传完毕，GitHub 会自动生成类似 `https://github.com/user-attachments/assets/xxxxxxxx-...` 的链接；
 4. 用那行链接替换掉 README 里的视频文字链接，保存 Commit 即可生效！（仓库里的 `docs/media/demo.gif` 则无需任何操作，推上去就会自动循环播放。）
 
 ---

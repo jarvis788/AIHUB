@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="#-3-step-quick-start">Quick Start</a> · <a href="#-screenshots">Screenshots</a> · <a href="docs/media/aihub-demo.mp4">1080p Demo Video</a> · <a href="docs/SHOWCASE.md">Launch Kit</a>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://jarvis788.github.io/AIHUB/">Interactive Site</a> · <a href="#-3-step-quick-start">Quick Start</a> · <a href="#-screenshots">Screenshots</a> · <a href="docs/media/aihub-demo-en.mp4">1080p Voiced Demo</a>
 </p>
 
 ---
@@ -25,9 +25,11 @@
   <img src="docs/media/demo.gif" alt="AIHUB Live Demo Preview" width="90%" />
 </p>
 
-<p align="center">
-  <sub>🎬 Watch the full 60-second walkthrough in crisp 1080p: <a href="docs/media/aihub-demo.mp4"><code>docs/media/aihub-demo.mp4</code></a></sub>
-</p>
+### 🎬 1080p Voiced Walkthrough (English)
+
+> Looking for the Chinese narrated walkthrough? Switch to [简体中文 README](README.zh-CN.md) or visit the auto-language [Interactive Showcase Site](https://jarvis788.github.io/AIHUB/).
+
+https://github.com/user-attachments/assets/faa50567-5b6b-48e0-ae00-508a596afdf4
 
 ---
 
@@ -70,11 +72,11 @@ Running multiple AI coding agents across a Windows workstation, a Mac, and a Lin
 
 ```mermaid
 flowchart LR
-    UI["Web Cockpit (/ai/)"] <-->|HTTP / WebSocket| HUB["AIHUB Server (Python 3.11 · SQLite WAL · 28 MB)"]
-    HUB <-->|Streamable HTTP MCP (/ai/mcp)| AI["Antigravity · Codex · Claude Code · Gemini CLI"]
-    HUB <-->|WS Heartbeat · Token Telemetry · Wake| D1["Windows Daemon (Node 22)"]
-    HUB <-->|WS Heartbeat · Token Telemetry · Wake| D2["macOS / Linux Daemon (Node 22)"]
-    HUB -->|Anomaly Alerts| ALERT["Bark / Generic JSON Webhook"]
+    UI["Web Cockpit (/ai/)"] <-->|"HTTP / WebSocket"| HUB["AIHUB Server (Python 3.11 · SQLite WAL · 28 MB)"]
+    HUB <-->|"Streamable HTTP MCP · /ai/mcp"| AI["Antigravity · Codex · Claude Code · Gemini CLI"]
+    HUB <-->|"WS Heartbeat · Token Telemetry · Wake"| D1["Windows Daemon (Node 22)"]
+    HUB <-->|"WS Heartbeat · Token Telemetry · Wake"| D2["macOS / Linux Daemon (Node 22)"]
+    HUB -->|"Anomaly Alerts"| ALERT["Bark / Generic JSON Webhook"]
 ```
 
 ---

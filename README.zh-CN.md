@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="#-3-分钟快速上手">快速上手</a> · <a href="#-实机界面截图">界面截图</a> · <a href="docs/media/aihub-demo.mp4">1080p 演示视频</a> · <a href="docs/SHOWCASE.md">宣传文案包</a>
+  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://jarvis788.github.io/AIHUB/">双语宣传官网</a> · <a href="#-3-分钟快速上手">快速上手</a> · <a href="#-实机界面截图">界面截图</a> · <a href="docs/media/aihub-demo-zh.mp4">1080p 中文有声演示</a>
 </p>
 
 ---
@@ -25,9 +25,11 @@
   <img src="docs/media/demo.gif" alt="AIHUB 动态演示预览" width="90%" />
 </p>
 
-<p align="center">
-  <sub>🎬 查看 60 秒完整 1080p 高清功能与部署演示：<a href="docs/media/aihub-demo.mp4"><code>docs/media/aihub-demo.mp4</code></a></sub>
-</p>
+### 🎬 完整 1080p 中文有声讲解视频
+
+> 想看英文配音版？可切换至 [English README](README.md) 或打开支持按浏览器语言自动切换的 [双语宣传官网](https://jarvis788.github.io/AIHUB/)。
+
+https://github.com/user-attachments/assets/46d55c00-c7ef-45b8-9f02-74ea235a2897
 
 ---
 
@@ -70,11 +72,11 @@
 
 ```mermaid
 flowchart LR
-    UI["Web 驾驶舱 (/ai/)"] <-->|HTTP / WebSocket| HUB["AIHUB 服务端 (Python 3.11 · SQLite WAL · 28 MB)"]
-    HUB <-->|Streamable HTTP MCP (/ai/mcp)| AI["Antigravity · Codex · Claude Code · Gemini CLI"]
-    HUB <-->|WS 心跳 · 真实 Token · 唤醒| D1["Windows 后台 (Node 22)"]
-    HUB <-->|WS 心跳 · 真实 Token · 唤醒| D2["macOS / Linux 后台 (Node 22)"]
-    HUB -->|异常消耗告警| ALERT["Bark / 通用 JSON Webhook"]
+    UI["Web 驾驶舱 (/ai/)"] <-->|"HTTP / WebSocket"| HUB["AIHUB 服务端 (Python 3.11 · SQLite WAL · 28 MB)"]
+    HUB <-->|"Streamable HTTP MCP · /ai/mcp"| AI["Antigravity · Codex · Claude Code · Gemini CLI"]
+    HUB <-->|"WS 心跳 · 真实 Token · 唤醒"| D1["Windows 后台 (Node 22)"]
+    HUB <-->|"WS 心跳 · 真实 Token · 唤醒"| D2["macOS / Linux 后台 (Node 22)"]
+    HUB -->|"异常消耗告警"| ALERT["Bark / 通用 JSON Webhook"]
 ```
 
 ---
