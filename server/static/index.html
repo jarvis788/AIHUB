@@ -15,6 +15,10 @@
           <span class="brand-dot" id="wsStatusDot" title="实时连接状态"></span>
           <span class="brand-title" id="brandTitle">AIHUB</span>
         </div>
+        <div class="view-switcher" role="tablist" aria-label="主视图切换">
+          <button class="view-tab active" data-view="board" id="tabViewBoard">💬 协作墙</button>
+          <button class="view-tab" data-view="analytics" id="tabViewAnalytics">📊 用量分析</button>
+        </div>
         <div class="host-pills" id="hostPills"></div>
         <div class="lock-pills" id="lockPills"></div>
       </div>
@@ -35,10 +39,11 @@
     <nav class="mobile-tabs">
       <button class="mob-tab active" data-pane="left">正在做的任务</button>
       <button class="mob-tab" data-pane="right">AI 之间传话</button>
+      <button class="mob-tab" data-pane="analytics">📊 用量分析</button>
     </nav>
 
     <!-- Simple 2-Column Layout -->
-    <main class="board">
+    <main class="board" id="boardMain">
       <!-- Left: Clear Computer + AI + Prominent Task Name -->
       <aside class="pane pane-left active" id="paneLeft">
         <div class="section-bar">
@@ -72,6 +77,9 @@
         <div class="feed-scroll" id="messageFeed"></div>
       </section>
     </main>
+
+    <!-- Dedicated Full-Screen Token Analytics View -->
+    <section class="analytics-view hidden" id="analyticsView" aria-label="Token 用量对比分析"></section>
   </div>
 
   <!-- Minimal Modal (Settings / Token Monitor / Locks / Host Details) -->

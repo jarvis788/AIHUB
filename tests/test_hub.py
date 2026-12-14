@@ -434,7 +434,132 @@ async def run_all_tests() -> None:
                 except subprocess.TimeoutExpired:
                     daemon_proc.kill()
 
-            print("ALL 14 END-TO-END TESTS PASSED!")
+            # 15. Multi-window token analytics (1h / 7d / all), 7-day retention, cache hit, rollups & timeseries
+            dev_id = dev_reg["agent"]["id"]
+            mac_id = mac_reg["agent"]["id"]
+            now_ep = time.time()
+            # Insert a 3-day-old sample (must be kept by 7-day retention, visible in 7d, excluded from 1h)
+            db.record_token_sample(
+                agent_id=dev_id,
+                host="DEVBOX",
+                tool="Codex",
+                total_tokens=2_000_000,
+                effective_tokens=200_000,
+                output_tokens=50_000,
+                delta_total=2_000_000,
+                delta_effective=200_000,
+                delta_output=50_000,
+                rate_limit_used_pct=91.0,
+                ts_epoch=now_ep - 3 * 86400,
+            )
+            # Insert fresh 1h deltas across two distinct machines & tools (note quota reset 91.0 -> 72.5)
+            db.record_token_sample(
+                agent_id=dev_id,
+                host="DEVBOX",
+                tool="Codex",
+                total_tokens=4_000_000,
+                effective_tokens=500_000,
+                output_tokens=150_000,
+                delta_total=2_000_000,
+                delta_effective=300_000,
+                delta_output=100_000,
+                rate_limit_used_pct=72.5,
+                ts_epoch=now_ep - 120,
+            )
+            db.record_token_sample(
+                agent_id=mac_id,
+                host="MAC",
+                tool="Claude",
+                total_tokens=1_000_000,
+                effective_tokens=100_000,
+                output_tokens=20_000,
+                delta_total=1_000_000,
+                delta_effective=100_000,
+                delta_output=20_000,
+                ts_epoch=now_ep - 60,
+            )
+            st, _, an_1h = await call("/api/tokens/analytics?range=1h", "GET")
+            assert st == 200 and an_1h["range"] == "1h"
+            assert an_1h["global"]["effective_tokens"] >= 400_000
+            win_by_id = {w["agent_id"]: w for w in an_1h["windows"]}
+            assert dev_id in win_by_id and mac_id in win_by_id
+            # MAC Claude: 1,000,000 total, 100,000 effective, 20,000 output -> 80k uncached input, 900k cached -> 91.8% cache hit
+            assert win_by_id[mac_id]["cached_tokens"] == 900_000
+            assert win_by_id[mac_id]["cache_hit_pct"] == 91.8
+            # Latest sample quota (72.5) must win over historical 91.0
+            assert win_by_id[dev_id]["rate_limit_used_pct"] == 72.5
+            assert any(h["key"] == "DEVBOX" for h in an_1h["by_host"])
+            assert any(h["key"] == "MAC" for h in an_1h["by_host"])
+            assert len(an_1h["timeseries"]) >= 10
+
+            st, _, an_7d = await call("/api/tokens/analytics?range=7d", "GET")
+            assert st == 200
+            d1_7d = next(w for w in an_7d["windows"] if w["agent_id"] == dev_id)
+            assert d1_7d["effective_tokens"] == 500_000, f"3-day sample should be retained in 7d: {d1_7d}"
+            assert d1_7d["rate_limit_used_pct"] == 72.5
+
+            st, _, an_all = await call("/api/tokens/analytics?range=all", "GET")
+            assert st == 200 and an_all["global"]["total_tokens"] >= 5_000_000
+
+            # 16. Custom pricing & CNY FX estimation
+            st, _, updated_set = await call(
+                "/api/settings",
+                "PATCH",
+                {
+                    "token_monitor": {
+                        "fx_cny": 7.5,
+                        "daily_digest_enabled": True,
+                        "daily_digest_hour": 0,
+                        "pricing": {
+                            "codex": {"uncached_input": 4.0, "cached_input": 0.5, "output": 20.0},
+                        },
+                    }
+                },
+            )
+            assert st == 200 and updated_set["token_monitor"]["fx_cny"] == 7.5
+            st, _, an_cost = await call("/api/tokens/analytics?range=1h", "GET")
+            assert st == 200
+            d1_cost = next(w for w in an_cost["windows"] if w["agent_id"] == dev_id)
+            # 200k uncached * 4/1M (0.8) + 1.7M cached * 0.5/1M (0.85) + 100k output * 20/1M (2.0) = $3.65
+            assert abs(d1_cost["est_usd"] - 3.65) < 0.01, f"Unexpected est_usd: {d1_cost}"
+            assert abs(d1_cost["est_cny"] - d1_cost["est_usd"] * 7.5) < 0.01
+
+            # 17. CSV Export (UTF-8 BOM + headers + data rows)
+            def fetch_csv():
+                with urllib.request.urlopen(f"{base}/api/tokens/export.csv?range=24h", timeout=5) as resp_csv:
+                    return resp_csv.status, resp_csv.read()
+
+            csv_status, raw_csv = await loop.run_in_executor(None, fetch_csv)
+            assert csv_status == 200
+            assert raw_csv.startswith(b"\xef\xbb\xbf"), "CSV must include UTF-8 BOM for Excel"
+            text_csv = raw_csv.decode("utf-8-sig")
+            assert "有效新增Token" in text_csv and "缓存命中率(%)" in text_csv
+            assert "Linux-构建机" in text_csv
+
+            # 18. Manual & scheduled daily Bark digest (with same-day dedup)
+            sent_digests = []
+            orig_notifier = hub.token_monitor.notifier
+
+            async def fake_digest_notifier(tm_cfg, title, body, details):
+                sent_digests.append((title, body, details))
+                return True, "mock_bark", "OK"
+
+            hub.token_monitor.notifier = fake_digest_notifier
+            try:
+                st, _, dig_res = await call("/api/tokens/send-digest", "POST", {})
+                assert st == 200 and dig_res["ok"] is True
+                assert "AIHUB 今日 Token 用量日报" in dig_res["title"]
+                assert len(sent_digests) == 1
+
+                # Scheduled check fires once today (daily_digest_hour=0), then deduplicates same day
+                auto1 = await hub.token_monitor.maybe_send_daily_digest(now_epoch=now_ep)
+                assert auto1 is not None and auto1["ok"] is True
+                auto2 = await hub.token_monitor.maybe_send_daily_digest(now_epoch=now_ep + 120)
+                assert auto2 is None, "Daily digest must not fire twice on the same date"
+            finally:
+                hub.token_monitor.notifier = orig_notifier
+
+            print("ALL 18 END-TO-END TESTS PASSED!")
         finally:
             await srv.stop()
             db.close()

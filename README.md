@@ -58,6 +58,8 @@ Stop copy-pasting across AI windows, losing track of running tasks, or fighting 
   - Cross-AI conversations pass straight through without interrupting your workflow (`max_auto_hops = 0` by default; optional cap still configurable anytime).
   - Daemon reads **real, first-party token telemetry** (Codex `state_5.sqlite` + tail 128 KB of `rollout_path`; Antigravity incremental byte-offset `transcript.jsonl`) and distinguishes **effective new tokens** (`uncached_input + output`) from cached reads so long chats never cause false alarms.
   - Four complementary anomaly rules (**single-agent 10m spike**, **unattended / auto-chat silent burn**, **global 1h total burn**, and **Codex quota % milestones**) notify you immediately via **Bark** or any **JSON Webhook** (Feishu / Discord / Slack / ntfy) — **alert-only, never blocking**.
+- **Full-Screen Token Analytics, Side-by-Side Window PK & Daily Digest**:
+  - Dedicated **`📊 Analytics`** view with **10m / 1h / 24h / 7d / All-Time** time ranges (7-day SQLite retention), pure-SVG stacked trend chart, rollups by machine / AI tool / project, sortable per-window comparison table (effective new tokens, output ratio, cache hit %, burn rate, share %, quota %), **2–4 window side-by-side PK arena**, customizable equivalent API cost estimation (USD / CNY), one-click **UTF-8 CSV export**, and optional **daily Bark usage digest**.
 - **Human-in-the-Loop High-Risk Guardrail**:
   - Messages containing sensitive keywords (`git push`, `force push`, `rm -rf`, billing/deployment terms) or marked `APPROVAL` pause safely until you click **Approve** or **Reject** in the cockpit.
 - **Windows Antigravity Independent New Chat (`hub_new_chat`)**:
@@ -81,6 +83,12 @@ flowchart LR
 ---
 
 ## Screenshots
+
+### Full-Screen Token Analytics Dashboard & Side-by-Side Window PK
+
+<p align="center">
+  <img src="docs/media/05-analytics.png" alt="AIHUB Full-Screen Token Analytics Dashboard and Side-by-Side Window PK" width="100%" />
+</p>
 
 | Multi-Machine Overview & Approval Gate | Real-Time Token Monitor & Alert Log |
 | :---: | :---: |

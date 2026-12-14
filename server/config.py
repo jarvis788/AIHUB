@@ -42,6 +42,14 @@ DEFAULT_HOST_LABELS: Dict[str, Dict[str, str]] = {
     "SERVER": {"name": "Server", "icon": "🖥️", "color": "#34d399"},
 }
 
+DEFAULT_MODEL_PRICING: Dict[str, Dict[str, float]] = {
+    "antigravity": {"uncached_input": 2.0, "cached_input": 0.20, "output": 12.0},
+    "codex": {"uncached_input": 2.5, "cached_input": 0.25, "output": 10.0},
+    "claude": {"uncached_input": 3.0, "cached_input": 0.30, "output": 15.0},
+    "gemini": {"uncached_input": 1.25, "cached_input": 0.125, "output": 10.0},
+    "default": {"uncached_input": 2.5, "cached_input": 0.25, "output": 10.0},
+}
+
 DEFAULT_TOKEN_MONITOR: Dict[str, Any] = {
     "enabled": True,
     "bark_url": "",
@@ -49,6 +57,7 @@ DEFAULT_TOKEN_MONITOR: Dict[str, Any] = {
     "webhook_url": "",
     "public_url": "",
     "window_minutes": 10,
+    "retention_days": 7,
     "agent_effective_10m": 300_000,
     "agent_total_10m": 15_000_000,
     "unattended_effective_10m": 150_000,
@@ -59,6 +68,11 @@ DEFAULT_TOKEN_MONITOR: Dict[str, Any] = {
     "global_total_1h": 60_000_000,
     "rate_limit_pcts": [80, 90, 95],
     "cooldown_minutes": 20,
+    "daily_digest_enabled": False,
+    "daily_digest_hour": 22,
+    "last_digest_date": "",
+    "fx_cny": 7.2,
+    "pricing": {k: dict(v) for k, v in DEFAULT_MODEL_PRICING.items()},
 }
 
 QUICK_LINKS: List[Dict[str, str]] = []

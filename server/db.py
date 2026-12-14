@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .config import (
+    DEFAULT_MODEL_PRICING,
     DEFAULT_PROJECTS,
     DEFAULT_SENSITIVE_KEYWORDS,
     DEFAULT_TOKEN_MONITOR,
@@ -27,22 +28,51 @@ def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:10]}"
 
 
+def _sanitize_pricing(
+    raw_pricing: Any, fallback: Optional[Dict[str, Dict[str, float]]] = None
+) -> Dict[str, Dict[str, float]]:
+    base = {k: dict(v) for k, v in (fallback or DEFAULT_MODEL_PRICING).items()}
+    if not isinstance(raw_pricing, dict):
+        return base
+    for k, v in raw_pricing.items():
+        key = str(k or "").strip().lower()
+        if not key or not isinstance(v, dict):
+            continue
+        cur = dict(base.get(key) or base.get("default") or DEFAULT_MODEL_PRICING["default"])
+        for field in ("uncached_input", "cached_input", "output"):
+            if field in v and v[field] is not None and v[field] != "":
+                try:
+                    cur[field] = round(max(0.0, min(500.0, float(v[field]))), 4)
+                except (TypeError, ValueError):
+                    pass
+        base[key] = cur
+    return base
+
+
 def sanitize_token_monitor(
     raw: Any, defaults: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     base = dict(DEFAULT_TOKEN_MONITOR)
+    base["pricing"] = _sanitize_pricing(DEFAULT_MODEL_PRICING)
     if defaults:
-        base.update(defaults)
+        for k, v in defaults.items():
+            if k == "pricing":
+                base["pricing"] = _sanitize_pricing(v, base["pricing"])
+            else:
+                base[k] = v
     if not isinstance(raw, dict):
         return base
     out = dict(base)
-    if "enabled" in raw:
-        out["enabled"] = bool(raw["enabled"])
-    for key in ("bark_url", "bark_group", "webhook_url", "public_url"):
+    out["pricing"] = _sanitize_pricing(raw.get("pricing"), base["pricing"])
+    for bkey in ("enabled", "daily_digest_enabled"):
+        if bkey in raw:
+            out[bkey] = bool(raw[bkey])
+    for key in ("bark_url", "bark_group", "webhook_url", "public_url", "last_digest_date"):
         if key in raw and raw[key] is not None:
             out[key] = str(raw[key]).strip()
     int_bounds = {
         "window_minutes": (1, 60),
+        "retention_days": (1, 30),
         "agent_effective_10m": (1_000, 100_000_000),
         "agent_total_10m": (10_000, 1_000_000_000),
         "unattended_effective_10m": (1_000, 100_000_000),
@@ -52,6 +82,7 @@ def sanitize_token_monitor(
         "global_effective_1h": (10_000, 1_000_000_000),
         "global_total_1h": (100_000, 10_000_000_000),
         "cooldown_minutes": (1, 1440),
+        "daily_digest_hour": (0, 23),
     }
     for key, (lo, hi) in int_bounds.items():
         if key in raw and raw[key] is not None and raw[key] != "":
@@ -59,6 +90,11 @@ def sanitize_token_monitor(
                 out[key] = max(lo, min(hi, int(raw[key])))
             except (TypeError, ValueError):
                 pass
+    if "fx_cny" in raw and raw["fx_cny"] is not None and raw["fx_cny"] != "":
+        try:
+            out["fx_cny"] = round(max(0.1, min(100.0, float(raw["fx_cny"]))), 4)
+        except (TypeError, ValueError):
+            pass
     if "rate_limit_pcts" in raw and isinstance(raw["rate_limit_pcts"], list):
         pcts = []
         for x in raw["rate_limit_pcts"]:
@@ -1570,12 +1606,57 @@ class HubDB:
                 MAX(total_tokens) AS latest_total,
                 MAX(effective_tokens) AS latest_effective,
                 MAX(output_tokens) AS latest_output,
-                MAX(ts_epoch) AS latest_ts
+                MAX(rate_limit_used_pct) AS rate_limit_used_pct,
+                MIN(ts_epoch) AS first_ts,
+                MAX(ts_epoch) AS latest_ts,
+                COUNT(*) AS sample_count
             FROM token_samples
             WHERE ts_epoch >= ?
             GROUP BY agent_id
             """,
             (float(since_epoch),),
+        )
+
+    def query_token_all_time(self) -> List[Dict[str, Any]]:
+        return self._fetchall(
+            """
+            SELECT
+                agent_id,
+                MAX(host) AS host,
+                MAX(tool) AS tool,
+                MAX(total_tokens) AS latest_total,
+                MAX(effective_tokens) AS latest_effective,
+                MAX(output_tokens) AS latest_output,
+                SUM(delta_total) AS sum_delta_total,
+                SUM(delta_effective) AS sum_delta_effective,
+                SUM(delta_output) AS sum_delta_output,
+                MAX(rate_limit_used_pct) AS rate_limit_used_pct,
+                MIN(ts_epoch) AS first_ts,
+                MAX(ts_epoch) AS latest_ts,
+                COUNT(*) AS sample_count
+            FROM token_samples
+            GROUP BY agent_id
+            """
+        )
+
+    def query_token_timeseries(
+        self, since_epoch: float, bucket_seconds: int
+    ) -> List[Dict[str, Any]]:
+        bsec = max(60, int(bucket_seconds))
+        return self._fetchall(
+            """
+            SELECT
+                CAST(ts_epoch / ? AS INTEGER) * ? AS bucket_epoch,
+                SUM(delta_total) AS delta_total,
+                SUM(delta_effective) AS delta_effective,
+                SUM(delta_output) AS delta_output,
+                COUNT(DISTINCT agent_id) AS active_agents
+            FROM token_samples
+            WHERE ts_epoch >= ?
+            GROUP BY bucket_epoch
+            ORDER BY bucket_epoch ASC
+            """,
+            (bsec, bsec, float(since_epoch)),
         )
 
     def prune_token_samples(self, older_than_epoch: float) -> None:

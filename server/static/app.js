@@ -42,6 +42,18 @@ const state = {
       global_total_1h: 60000000,
       rate_limit_pcts: [80, 90, 95],
       cooldown_minutes: 20,
+      retention_days: 7,
+      daily_digest_enabled: false,
+      daily_digest_hour: 22,
+      last_digest_date: "",
+      fx_cny: 7.2,
+      pricing: {
+        antigravity: { uncached_input: 2.0, cached_input: 0.2, output: 12.0 },
+        codex: { uncached_input: 2.5, cached_input: 0.25, output: 10.0 },
+        claude: { uncached_input: 3.0, cached_input: 0.3, output: 15.0 },
+        gemini: { uncached_input: 1.25, cached_input: 0.125, output: 10.0 },
+        default: { uncached_input: 2.5, cached_input: 0.25, output: 10.0 },
+      },
     },
   },
   hosts: [],
@@ -53,6 +65,18 @@ const state = {
   pendingApprovals: [],
   messages: [],
   tokenSummary: null,
+
+  activeView: "board", // board | analytics
+  analyticsRange: "1h", // 10m | 1h | 24h | 7d | all
+  analyticsCurrency: "cny", // cny | usd
+  analyticsGroupTab: "host", // host | tool | project
+  analyticsChartMode: "effective", // effective | total
+  analyticsHostFilter: "",
+  analyticsToolFilter: "",
+  analyticsSortKey: "effective_tokens",
+  analyticsSortDir: "desc",
+  analyticsPkIds: [],
+  analyticsData: null,
 
   groupBy: "host", // host (default!) | project
   filterProjectId: "",
@@ -256,6 +280,7 @@ function connectWS() {
     } else if (event === "token_alert") {
       toast(`🚨 ${data.title}: ${data.body}`, "warn");
       refreshTokenSummary();
+      if (state.activeView === "analytics") refreshAnalytics();
     } else if (event === "message_created") {
       if (!state.messages.some((m) => m.id === data.id)) {
         state.messages.push(data);
@@ -279,6 +304,632 @@ async function refreshTokenSummary() {
     state.tokenSummary = await api("/api/tokens/summary");
     renderTopbar();
   } catch {}
+}
+
+function fmtMoney(usd, cny) {
+  if (state.analyticsCurrency === "usd") {
+    const v = Number(usd || 0);
+    return v >= 100 ? `$${v.toFixed(1)}` : `$${v.toFixed(2)}`;
+  }
+  const v = Number(cny || 0);
+  return v >= 100 ? `¥${v.toFixed(1)}` : `¥${v.toFixed(2)}`;
+}
+
+function fmtRate(r) {
+  const v = Number(r || 0);
+  if (v <= 0) return "0/m";
+  return `${fmtTokens(Math.round(v))}/m`;
+}
+
+function switchMainView(viewName) {
+  const target = viewName === "analytics" ? "analytics" : "board";
+  state.activeView = target;
+  const board = $("boardMain");
+  const anView = $("analyticsView");
+  if (board) board.classList.toggle("hidden", target !== "board");
+  if (anView) anView.classList.toggle("hidden", target !== "analytics");
+  document.querySelectorAll(".view-tab[data-view]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === target);
+  });
+  document.querySelectorAll(".mob-tab").forEach((btn) => {
+    if (target === "analytics") {
+      btn.classList.toggle("active", btn.dataset.pane === "analytics");
+    } else if (btn.dataset.pane === "analytics") {
+      btn.classList.remove("active");
+    }
+  });
+  if (target === "analytics") {
+    refreshAnalytics();
+  }
+}
+
+async function refreshAnalytics() {
+  const el = $("analyticsView");
+  if (!el) return;
+  if (!state.analyticsData) renderAnalyticsView();
+  try {
+    state.analyticsData = await api(`/api/tokens/analytics?range=${encodeURIComponent(state.analyticsRange)}`);
+    renderAnalyticsView();
+  } catch (err) {
+    el.innerHTML = `<div class="an-wrap"><div class="an-card">加载用量分析失败：${esc(err.message)}</div></div>`;
+  }
+}
+
+function renderTrendSvg(series, mode) {
+  if (!series || !series.length) {
+    return `<div style="color:var(--text-muted);font-size:13px;padding:30px 0;text-align:center">当前时间段暂无采样趋势数据</div>`;
+  }
+  const W = 720;
+  const H = 205;
+  const padL = 52;
+  const padR = 14;
+  const padT = 14;
+  const padB = 30;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const vals = series.map((s) => (mode === "total" ? (s.total_tokens || 0) : (s.effective_tokens || 0)));
+  const maxV = Math.max(1, ...vals);
+  const n = series.length;
+  const step = plotW / Math.max(1, n);
+  const barW = Math.max(4, Math.min(28, step * 0.68));
+  const labelStride = Math.max(1, Math.ceil(n / 8));
+
+  const gridLines = [0, 0.25, 0.5, 0.75, 1].map((frac) => {
+    const y = padT + plotH * (1 - frac);
+    const tickVal = Math.round(maxV * frac);
+    return `
+      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.14)" stroke-dasharray="${frac === 0 ? "" : "3,3"}" />
+      <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="10.5">${esc(fmtTokens(tickVal))}</text>
+    `;
+  }).join("");
+
+  const bars = series.map((s, i) => {
+    const cx = padL + step * i + step / 2;
+    const x = cx - barW / 2;
+    const eff = s.effective_tokens || 0;
+    const out = s.output_tokens || 0;
+    const cached = s.cached_tokens || 0;
+    const tot = s.total_tokens || 0;
+    let barHtml = "";
+    if (mode === "total") {
+      const totH = (tot / maxV) * plotH;
+      const effH = (eff / maxV) * plotH;
+      const cachedH = Math.max(0, totH - effH);
+      const yTot = padT + plotH - totH;
+      const yEff = padT + plotH - effH;
+      if (cachedH > 0.5) {
+        barHtml += `<rect x="${x.toFixed(1)}" y="${yTot.toFixed(1)}" width="${barW.toFixed(1)}" height="${cachedH.toFixed(1)}" rx="2" fill="rgba(192,132,252,0.42)" />`;
+      }
+      if (effH > 0.5) {
+        barHtml += `<rect x="${x.toFixed(1)}" y="${yEff.toFixed(1)}" width="${barW.toFixed(1)}" height="${effH.toFixed(1)}" rx="2" fill="#38bdf8" />`;
+      }
+    } else {
+      const effH = (eff / maxV) * plotH;
+      const outH = Math.min(effH, (out / maxV) * plotH);
+      const inH = Math.max(0, effH - outH);
+      const yEff = padT + plotH - effH;
+      const yOut = padT + plotH - outH;
+      if (inH > 0.5) {
+        barHtml += `<rect x="${x.toFixed(1)}" y="${yEff.toFixed(1)}" width="${barW.toFixed(1)}" height="${inH.toFixed(1)}" rx="2" fill="#38bdf8" />`;
+      }
+      if (outH > 0.5) {
+        barHtml += `<rect x="${x.toFixed(1)}" y="${yOut.toFixed(1)}" width="${barW.toFixed(1)}" height="${outH.toFixed(1)}" rx="2" fill="#34d399" />`;
+      }
+    }
+    const tip = `${s.label}\n有效新增: ${fmtTokens(eff)} (输出 ${fmtTokens(out)})\n缓存读取: ${fmtTokens(cached)}\n含缓存总计: ${fmtTokens(tot)}`;
+    const xLbl = (i % labelStride === 0 || i === n - 1)
+      ? `<text x="${cx.toFixed(1)}" y="${H - 9}" text-anchor="middle" fill="#94a3b8" font-size="10.5">${esc(s.label)}</text>`
+      : "";
+    return `
+      <g>
+        <title>${esc(tip)}</title>
+        <rect x="${(cx - step / 2).toFixed(1)}" y="${padT}" width="${step.toFixed(1)}" height="${plotH}" fill="transparent" />
+        ${barHtml}
+        ${xLbl}
+      </g>
+    `;
+  }).join("");
+
+  return `<svg class="an-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${gridLines}${bars}</svg>`;
+}
+
+function renderPkSection(allWindows) {
+  const winMap = new Map(allWindows.map((w) => [w.agent_id, w]));
+  const picked = state.analyticsPkIds.map((id) => winMap.get(id)).filter(Boolean);
+  if (picked.length === 0) return "";
+  if (picked.length === 1) {
+    const w = picked[0];
+    return `
+      <div class="an-pk-card">
+        <div class="an-card-head" style="margin-bottom:0">
+          <div class="an-card-title">
+            ⚔️ 窗口并排 PK 模式
+            <span class="an-card-sub">已选 <strong>#${esc(w.short_code || w.agent_id)} ${esc(w.display_name)}</strong>，在下方表格再勾选 1–3 个窗口即可并排对比</span>
+          </div>
+          <button class="sm-btn" id="btnPkClear">清空已选</button>
+        </div>
+      </div>
+    `;
+  }
+
+  const maxEff = Math.max(1, ...picked.map((w) => w.effective_tokens || 0));
+  const maxTot = Math.max(1, ...picked.map((w) => w.total_tokens || 0));
+  const maxCost = Math.max(0.0001, ...picked.map((w) => (state.analyticsCurrency === "usd" ? w.est_usd : w.est_cny) || 0));
+  const nonZeroEff = picked.filter((w) => (w.effective_tokens || 0) > 0);
+  const minEffVal = nonZeroEff.length ? Math.min(...nonZeroEff.map((w) => w.effective_tokens)) : -1;
+  const maxEffVal = Math.max(...picked.map((w) => w.effective_tokens || 0));
+  const maxCacheVal = Math.max(...picked.map((w) => w.cache_hit_pct || 0));
+
+  const cols = picked.map((w) => {
+    const badges = [];
+    if (minEffVal > 0 && w.effective_tokens === minEffVal && maxEffVal > minEffVal) {
+      badges.push(`<span class="pk-badge best">💚 最省有效 Token</span>`);
+    }
+    if (maxCacheVal > 0 && w.cache_hit_pct === maxCacheVal) {
+      badges.push(`<span class="pk-badge cache">⚡ 缓存命中最高</span>`);
+    }
+    if (maxEffVal > 0 && w.effective_tokens === maxEffVal && picked.length >= 2) {
+      badges.push(`<span class="pk-badge hot">🔥 消耗主力</span>`);
+    }
+    const costVal = state.analyticsCurrency === "usd" ? w.est_usd : w.est_cny;
+    const effPct = Math.round(((w.effective_tokens || 0) / maxEff) * 100);
+    const totPct = Math.round(((w.total_tokens || 0) / maxTot) * 100);
+    const costPct = Math.round(((costVal || 0) / maxCost) * 100);
+    return `
+      <div class="an-pk-col">
+        <div class="an-pk-name">
+          <span title="${esc(w.display_name)}">${w.short_code ? `[#${esc(w.short_code)}] ` : ""}${esc(w.display_name)}</span>
+          <button class="modal-close" data-pk-remove="${esc(w.agent_id)}" title="移出对比">✕</button>
+        </div>
+        <div class="tok-sub">${esc(hostName(w.host, true))} · ${esc(w.tool)}${w.model ? ` · ${esc(w.model)}` : ""}</div>
+        <div class="an-pk-badges">${badges.join("") || `<span class="tok-muted">并排对比中</span>`}</div>
+        <div class="an-pk-metric">
+          <div class="an-pk-mrow"><span>有效新增</span><strong>${fmtTokens(w.effective_tokens)} (${w.share_pct}%)</strong></div>
+          <div class="an-bar-track"><div class="an-bar-fill" style="width:${effPct}%"></div></div>
+        </div>
+        <div class="an-pk-metric">
+          <div class="an-pk-mrow"><span>输出量 / 占比</span><strong>${fmtTokens(w.output_tokens)} (${w.output_ratio_pct}%)</strong></div>
+        </div>
+        <div class="an-pk-metric">
+          <div class="an-pk-mrow"><span>缓存命中率</span><strong>${w.cache_hit_pct}% (${fmtTokens(w.cached_tokens)})</strong></div>
+          <div class="an-bar-track"><div class="an-bar-fill green" style="width:${Math.min(100, w.cache_hit_pct)}%"></div></div>
+        </div>
+        <div class="an-pk-metric">
+          <div class="an-pk-mrow"><span>含缓存总吞吐</span><strong>${fmtTokens(w.total_tokens)}</strong></div>
+          <div class="an-bar-track"><div class="an-bar-fill" style="width:${totPct}%"></div></div>
+        </div>
+        <div class="an-pk-metric">
+          <div class="an-pk-mrow"><span>消耗速率</span><strong>${fmtRate(w.rate_per_min)}</strong></div>
+        </div>
+        <div class="an-pk-metric">
+          <div class="an-pk-mrow"><span>等效 API 参考费用</span><strong>${fmtMoney(w.est_usd, w.est_cny)}</strong></div>
+          <div class="an-bar-track"><div class="an-bar-fill amber" style="width:${costPct}%"></div></div>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="an-pk-card">
+      <div class="an-card-head">
+        <div class="an-card-title">
+          ⚔️ 窗口并排 PK（${picked.length}/4）
+          <span class="an-card-sub">横向对比有效消耗、缓存效率、速率与等效费用</span>
+        </div>
+        <button class="sm-btn" id="btnPkClear">清空对比</button>
+      </div>
+      <div class="an-pk-grid">${cols}</div>
+    </div>
+  `;
+}
+
+function renderAnalyticsView() {
+  const el = $("analyticsView");
+  if (!el) return;
+  const d = state.analyticsData;
+  if (!d) {
+    el.innerHTML = `<div class="an-wrap"><div class="an-card">正在加载用量分析数据…</div></div>`;
+    return;
+  }
+
+  const g = d.global || {};
+  const allWindows = d.windows || [];
+  const hostSet = Array.from(new Set(allWindows.map((w) => w.host))).sort();
+  const toolSet = Array.from(new Set(allWindows.map((w) => w.tool))).sort();
+
+  const filtered = allWindows.filter((w) => {
+    if (state.analyticsHostFilter && w.host !== state.analyticsHostFilter) return false;
+    if (state.analyticsToolFilter && w.tool !== state.analyticsToolFilter) return false;
+    return true;
+  });
+
+  const sortKey = state.analyticsSortKey;
+  const dir = state.analyticsSortDir === "asc" ? 1 : -1;
+  const sorted = [...filtered].sort((a, b) => {
+    const va = a[sortKey];
+    const vb = b[sortKey];
+    if (typeof va === "string" || typeof vb === "string") {
+      return String(va || "").localeCompare(String(vb || "")) * dir;
+    }
+    return ((Number(va) || 0) - (Number(vb) || 0)) * dir;
+  });
+
+  const ranges = [
+    ["10m", `近 ${d.window_minutes || 10} 分钟`],
+    ["1h", "近 1 小时"],
+    ["24h", "近 24 小时"],
+    ["7d", "近 7 天"],
+    ["all", "会话累计"],
+  ];
+
+  const topWin = g.top_window;
+  const topLabel = topWin
+    ? `${topWin.short_code ? `#${topWin.short_code} ` : ""}${topWin.display_name}`
+    : "暂无";
+  const topSub = topWin
+    ? `${fmtTokens(topWin.effective_tokens)} · 占 ${topWin.share_pct}% · ${hostName(topWin.host, false)}`
+    : "等待窗口上报数据";
+
+  const quietHint = d.range !== "all" && (g.effective_tokens || 0) === 0 && d.has_all_time_data
+    ? `
+      <div class="an-hint-bar">
+        <span>💡 当前「${esc(d.range_label)}」内暂无新增增量，但已采集到各窗口历史累计用量。</span>
+        <button class="sm-btn accent" id="btnJumpAllTime">切换到「会话累计」查看对比</button>
+      </div>
+    `
+    : "";
+
+  const groupRows = state.analyticsGroupTab === "tool"
+    ? (d.by_tool || [])
+    : state.analyticsGroupTab === "project"
+      ? (d.by_project || [])
+      : (d.by_host || []);
+
+  const groupHtml = groupRows.length
+    ? groupRows.map((gr) => {
+        const label = state.analyticsGroupTab === "host" ? hostName(gr.key, true) : gr.label;
+        const barColor = state.analyticsGroupTab === "host" ? hostInfo(gr.key).color : hashColor(gr.key);
+        return `
+          <div class="an-group-row">
+            <div class="an-group-top">
+              <div class="an-group-name">
+                <span>${esc(label)}</span>
+                <span class="tok-muted">${gr.window_count} 窗口 · 缓存 ${gr.cache_hit_pct}%</span>
+              </div>
+              <div class="an-group-nums">
+                <strong>${fmtTokens(gr.effective_tokens)}</strong>
+                <span>(${gr.share_pct}%) · ${fmtMoney(gr.est_usd, gr.est_cny)}</span>
+              </div>
+            </div>
+            <div class="an-bar-track">
+              <div class="an-bar-fill" style="width:${Math.max(gr.share_pct > 0 ? 3 : 0, gr.share_pct)}%;background:${barColor}"></div>
+            </div>
+          </div>
+        `;
+      }).join("")
+    : `<div style="color:var(--text-muted);font-size:13px;padding:18px 0">暂无分组数据</div>`;
+
+  const thSort = (key, label, isNum = true) => {
+    const active = state.analyticsSortKey === key;
+    const arrow = active ? (state.analyticsSortDir === "asc" ? " ▲" : " ▼") : "";
+    return `<th class="${isNum ? "num " : ""}sortable${active ? " sorted" : ""}" data-sort="${key}">${label}${arrow}</th>`;
+  };
+
+  const pkSet = new Set(state.analyticsPkIds);
+  const tableRows = sorted.length
+    ? sorted.map((w) => {
+        const checked = pkSet.has(w.agent_id);
+        const hInfo = hostInfo(w.host);
+        const q = w.rate_limit_used_pct;
+        const qCls = typeof q === "number" ? (q >= 90 ? "danger" : q >= 80 ? "warn" : "") : "";
+        return `
+          <tr class="${checked ? "pk-selected" : ""}">
+            <td>
+              <input type="checkbox" class="an-pk-check" data-pk-id="${esc(w.agent_id)}" ${checked ? "checked" : ""} title="勾选加入并排 PK（最多 4 个）" />
+            </td>
+            <td>
+              <div class="an-win-cell">
+                <span class="an-win-title" style="cursor:pointer" data-jump-agent="${esc(w.agent_id)}" title="点击切回协作墙定位此窗口">
+                  ${w.short_code ? `<span class="tag tag-code" style="margin-right:5px">#${esc(w.short_code)}</span>` : ""}${esc(w.display_name)}
+                </span>
+                <span class="an-win-sub">${esc(w.project_name)}${w.model ? ` · ${esc(w.model)}` : ""}</span>
+              </div>
+            </td>
+            <td>
+              <span class="tag" style="background:${hInfo.color}22;color:${hInfo.color}">${esc(hostName(w.host, true))}</span>
+              <span class="tag tag-tool" style="margin-left:4px">${esc(w.tool)}</span>
+            </td>
+            <td class="num"><strong>${fmtTokens(w.effective_tokens)}</strong></td>
+            <td class="num">${fmtTokens(w.output_tokens)} <span class="tok-muted">(${w.output_ratio_pct}%)</span></td>
+            <td class="num">${fmtTokens(w.cached_tokens)} <span class="an-cache-pill">${w.cache_hit_pct}%</span></td>
+            <td class="num">${fmtTokens(w.total_tokens)}</td>
+            <td class="num">
+              <div class="an-share-cell">
+                <span><strong>${w.share_pct}%</strong></span>
+                <div class="an-share-bar"><div class="an-share-fill" style="width:${Math.min(100, w.share_pct)}%"></div></div>
+              </div>
+            </td>
+            <td class="num">${fmtRate(w.rate_per_min)}</td>
+            <td class="num"><strong>${fmtMoney(w.est_usd, w.est_cny)}</strong></td>
+            <td class="num">${typeof q === "number" ? `<span class="an-quota-pill ${qCls}">${q.toFixed(0)}%</span>` : `<span class="tok-muted">-</span>`}</td>
+          </tr>
+        `;
+      }).join("")
+    : `<tr><td colspan="11" style="text-align:center;color:var(--text-muted);padding:24px">暂无匹配的窗口用量数据（待各机守护进程上报心跳）</td></tr>`;
+
+  const alertsHtml = (d.recent_alerts || []).slice(0, 10).map((al) => `
+    <div class="tok-alert-row">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <strong>${esc(al.title)}</strong>
+        <span class="tok-muted">${fmtTime(al.created_at)}</span>
+      </div>
+      <div class="tok-sub">${esc(al.body)}</div>
+      <div class="tok-muted">通道：${esc(al.channel || "none")} · ${al.delivery_ok ? "✅ 已推送" : "⚠️ " + esc(al.delivery_detail)}</div>
+    </div>
+  `).join("") || `<div style="color:var(--text-muted);font-size:13px">最近无异常告警或日报记录 👍</div>`;
+
+  el.innerHTML = `
+    <div class="an-wrap">
+      <div class="an-toolbar">
+        <div class="an-toolbar-group">
+          <div class="an-range-pills">
+            ${ranges.map(([k, lbl]) => `<button class="an-pill${state.analyticsRange === k ? " active" : ""}" data-an-range="${k}">${esc(lbl)}</button>`).join("")}
+          </div>
+          <div class="an-range-pills">
+            <button class="an-pill${state.analyticsCurrency === "cny" ? " active" : ""}" data-an-cur="cny">¥ 人民币</button>
+            <button class="an-pill${state.analyticsCurrency === "usd" ? " active" : ""}" data-an-cur="usd">$ 美元</button>
+          </div>
+          <select class="an-select" id="anFilterHost" title="按设备筛选">
+            <option value="">全部设备</option>
+            ${hostSet.map((h) => `<option value="${esc(h)}" ${state.analyticsHostFilter === h ? "selected" : ""}>${esc(hostName(h, false))}</option>`).join("")}
+          </select>
+          <select class="an-select" id="anFilterTool" title="按 AI 工具筛选">
+            <option value="">全部 AI 工具</option>
+            ${toolSet.map((t) => `<option value="${esc(t)}" ${state.analyticsToolFilter === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="an-toolbar-group">
+          <button class="sm-btn" id="btnAnRefresh">↻ 刷新</button>
+          <button class="sm-btn" id="btnAnExportCsv">⬇ 导出 CSV</button>
+          <button class="sm-btn" id="btnAnSendDigest" title="立即将近 24 小时用量日报推送到 Bark / Webhook">📨 发今日日报</button>
+          <button class="sm-btn" id="btnAnTestBark">🔔 测试推送</button>
+          <button class="sm-btn accent" id="btnAnSettings">⚙ 单价 / 日报 / 阈值</button>
+        </div>
+      </div>
+
+      ${quietHint}
+
+      <div class="an-kpi-grid">
+        <div class="an-kpi" style="--kpi-accent:#38bdf8">
+          <div class="an-kpi-label"><span>有效新增 Token</span><span>${esc(d.range_label)}</span></div>
+          <div class="an-kpi-val">${fmtTokens(g.effective_tokens || 0)}</div>
+          <div class="an-kpi-sub">非缓存输入 ${fmtTokens(g.uncached_input_tokens || 0)} · 速率 ${fmtRate(g.rate_per_min)}</div>
+        </div>
+        <div class="an-kpi" style="--kpi-accent:#34d399">
+          <div class="an-kpi-label"><span>模型输出 Token</span><span>Output</span></div>
+          <div class="an-kpi-val">${fmtTokens(g.output_tokens || 0)}</div>
+          <div class="an-kpi-sub">占有效新增 ${g.effective_tokens ? ((g.output_tokens / g.effective_tokens) * 100).toFixed(1) : "0.0"}%</div>
+        </div>
+        <div class="an-kpi" style="--kpi-accent:#c084fc">
+          <div class="an-kpi-label"><span>平均缓存命中率</span><span>省 Token 利器</span></div>
+          <div class="an-kpi-val">${g.cache_hit_pct ?? 0}%</div>
+          <div class="an-kpi-sub">缓存读 ${fmtTokens(g.cached_tokens || 0)} / 总吞吐 ${fmtTokens(g.total_tokens || 0)}</div>
+        </div>
+        <div class="an-kpi" style="--kpi-accent:#f59e0b">
+          <div class="an-kpi-label"><span>等效 API 参考费用</span><span>汇率 ${d.fx_cny || 7.2}</span></div>
+          <div class="an-kpi-val">${fmtMoney(g.est_usd, g.est_cny)}</div>
+          <div class="an-kpi-sub">约 $${Number(g.est_usd || 0).toFixed(2)} / ¥${Number(g.est_cny || 0).toFixed(2)}（单价可自定义）</div>
+        </div>
+        <div class="an-kpi" style="--kpi-accent:#fb7185">
+          <div class="an-kpi-label"><span>消耗 Top 1 窗口</span><span>共 ${g.window_count || 0} 窗口</span></div>
+          <div class="an-kpi-val" style="font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(topLabel)}">${esc(topLabel)}</div>
+          <div class="an-kpi-sub">${esc(topSub)}</div>
+        </div>
+      </div>
+
+      ${renderPkSection(allWindows)}
+
+      <div class="an-charts-grid">
+        <div class="an-card">
+          <div class="an-card-head">
+            <div class="an-card-title">
+              📈 分时段消耗趋势
+              <span class="an-card-sub">${d.range === "all" ? "展示近 24 小时每小时增量（悬停柱子看明细）" : `${esc(d.range_label)}（悬停柱子看明细）`}</span>
+            </div>
+            <div class="an-range-pills">
+              <button class="an-pill${state.analyticsChartMode === "effective" ? " active" : ""}" data-chart-mode="effective">有效新增</button>
+              <button class="an-pill${state.analyticsChartMode === "total" ? " active" : ""}" data-chart-mode="total">含缓存总吞吐</button>
+            </div>
+          </div>
+          <div class="an-svg-wrap">${renderTrendSvg(d.timeseries || [], state.analyticsChartMode)}</div>
+          <div class="an-legend">
+            ${state.analyticsChartMode === "total"
+              ? `<span><i class="an-legend-dot" style="background:#38bdf8"></i>有效新增</span><span><i class="an-legend-dot" style="background:rgba(192,132,252,0.55)"></i>缓存读取</span>`
+              : `<span><i class="an-legend-dot" style="background:#38bdf8"></i>非缓存输入</span><span><i class="an-legend-dot" style="background:#34d399"></i>模型输出</span>`}
+            <span class="tok-muted" style="margin-left:auto">采样数据保留 ${d.retention_days || 7} 天</span>
+          </div>
+        </div>
+
+        <div class="an-card">
+          <div class="an-card-head">
+            <div class="an-card-title">🧩 分组横向对比</div>
+            <div class="an-range-pills">
+              <button class="an-pill${state.analyticsGroupTab === "host" ? " active" : ""}" data-group-tab="host">按电脑</button>
+              <button class="an-pill${state.analyticsGroupTab === "tool" ? " active" : ""}" data-group-tab="tool">按工具</button>
+              <button class="an-pill${state.analyticsGroupTab === "project" ? " active" : ""}" data-group-tab="project">按项目</button>
+            </div>
+          </div>
+          <div class="an-group-list">${groupHtml}</div>
+        </div>
+      </div>
+
+      <div class="an-card">
+        <div class="an-card-head">
+          <div class="an-card-title">
+            📋 各窗口用量明细对比表
+            <span class="an-card-sub">点击表头排序 · 勾选左侧复选框选 2–4 个窗口并排 PK · 点击窗口名跳回协作墙</span>
+          </div>
+          <div class="tok-muted">共 ${sorted.length} 个窗口 · 每日日报：${d.daily_digest_enabled ? `✅ 已开启（每日 ${String(d.daily_digest_hour ?? 22).padStart(2, "0")}:00）` : "已关闭（设置页可开）"}</div>
+        </div>
+        <div class="an-table-scroll">
+          <table class="an-table">
+            <thead>
+              <tr>
+                <th style="width:34px">PK</th>
+                ${thSort("display_name", "窗口", false)}
+                ${thSort("host", "设备 / 工具", false)}
+                ${thSort("effective_tokens", "有效新增")}
+                ${thSort("output_tokens", "输出")}
+                ${thSort("cache_hit_pct", "缓存读 & 命中率")}
+                ${thSort("total_tokens", "含缓存总吞吐")}
+                ${thSort("share_pct", "占全局比例")}
+                ${thSort("rate_per_min", "消耗速率")}
+                ${thSort("est_usd", "等效参考费用")}
+                ${thSort("rate_limit_used_pct", "周期配额")}
+              </tr>
+            </thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="an-card">
+        <div class="an-card-head">
+          <div class="an-card-title">🚨 最近异常告警与日报推送记录</div>
+        </div>
+        ${alertsHtml}
+      </div>
+    </div>
+  `;
+
+  // Bind interactive controls
+  el.querySelectorAll("[data-an-range]").forEach((btn) => {
+    btn.onclick = () => {
+      state.analyticsRange = btn.dataset.anRange;
+      refreshAnalytics();
+    };
+  });
+  el.querySelectorAll("[data-an-cur]").forEach((btn) => {
+    btn.onclick = () => {
+      state.analyticsCurrency = btn.dataset.anCur;
+      renderAnalyticsView();
+    };
+  });
+  el.querySelectorAll("[data-chart-mode]").forEach((btn) => {
+    btn.onclick = () => {
+      state.analyticsChartMode = btn.dataset.chartMode;
+      renderAnalyticsView();
+    };
+  });
+  el.querySelectorAll("[data-group-tab]").forEach((btn) => {
+    btn.onclick = () => {
+      state.analyticsGroupTab = btn.dataset.groupTab;
+      renderAnalyticsView();
+    };
+  });
+  el.querySelectorAll("[data-sort]").forEach((th) => {
+    th.onclick = () => {
+      const k = th.dataset.sort;
+      if (state.analyticsSortKey === k) {
+        state.analyticsSortDir = state.analyticsSortDir === "desc" ? "asc" : "desc";
+      } else {
+        state.analyticsSortKey = k;
+        state.analyticsSortDir = "desc";
+      }
+      renderAnalyticsView();
+    };
+  });
+  el.querySelectorAll(".an-pk-check").forEach((chk) => {
+    chk.onchange = () => {
+      const id = chk.dataset.pkId;
+      if (chk.checked) {
+        if (state.analyticsPkIds.length >= 4) {
+          chk.checked = false;
+          toast("最多同时勾选 4 个窗口并排 PK", "warn");
+          return;
+        }
+        if (!state.analyticsPkIds.includes(id)) state.analyticsPkIds.push(id);
+      } else {
+        state.analyticsPkIds = state.analyticsPkIds.filter((x) => x !== id);
+      }
+      renderAnalyticsView();
+    };
+  });
+  el.querySelectorAll("[data-pk-remove]").forEach((btn) => {
+    btn.onclick = () => {
+      state.analyticsPkIds = state.analyticsPkIds.filter((x) => x !== btn.dataset.pkRemove);
+      renderAnalyticsView();
+    };
+  });
+  el.querySelectorAll("[data-jump-agent]").forEach((node) => {
+    node.onclick = () => {
+      state.selectedAgentId = node.dataset.jumpAgent;
+      switchMainView("board");
+      renderAgentList();
+      renderFilterChips();
+      renderSelectedBanner();
+      renderMessages(true);
+    };
+  });
+  if ($("btnPkClear")) {
+    $("btnPkClear").onclick = () => {
+      state.analyticsPkIds = [];
+      renderAnalyticsView();
+    };
+  }
+  if ($("btnJumpAllTime")) {
+    $("btnJumpAllTime").onclick = () => {
+      state.analyticsRange = "all";
+      refreshAnalytics();
+    };
+  }
+  if ($("anFilterHost")) {
+    $("anFilterHost").onchange = (e) => {
+      state.analyticsHostFilter = e.target.value;
+      renderAnalyticsView();
+    };
+  }
+  if ($("anFilterTool")) {
+    $("anFilterTool").onchange = (e) => {
+      state.analyticsToolFilter = e.target.value;
+      renderAnalyticsView();
+    };
+  }
+  if ($("btnAnRefresh")) $("btnAnRefresh").onclick = refreshAnalytics;
+  if ($("btnAnExportCsv")) {
+    $("btnAnExportCsv").onclick = () => {
+      const url = `/api/tokens/export.csv?range=${encodeURIComponent(state.analyticsRange)}`;
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `aihub-token-analytics-${state.analyticsRange}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      if (typeof a.remove === "function") a.remove();
+    };
+  }
+  if ($("btnAnSendDigest")) {
+    $("btnAnSendDigest").onclick = async () => {
+      try {
+        const r = await api("/api/tokens/send-digest", { method: "POST", body: JSON.stringify({}) });
+        toast(`✅ 今日日报已发送（${r.detail}）`, "ok");
+        refreshAnalytics();
+      } catch (err) {
+        toast(`发送日报失败：${err.message}`, "err");
+      }
+    };
+  }
+  if ($("btnAnTestBark")) {
+    $("btnAnTestBark").onclick = async () => {
+      try {
+        const r = await api("/api/tokens/test-alert", { method: "POST", body: JSON.stringify({}) });
+        toast(`✅ 测试推送已发送（${r.detail}）`, "ok");
+        refreshAnalytics();
+      } catch (err) {
+        toast(`推送失败：${err.message}`, "err");
+      }
+    };
+  }
+  if ($("btnAnSettings")) $("btnAnSettings").onclick = showSettingsModal;
 }
 
 async function loadMessages() {
@@ -810,79 +1461,35 @@ function showLocksModal() {
 }
 
 async function showTokenModal() {
-  await refreshTokenSummary();
-  const ts = state.tokenSummary || { enabled: true, window_minutes: 10, global: {}, agents: {}, recent_alerts: [] };
-  const g = ts.global || {};
-  const win = ts.window_minutes || 10;
-  const agMap = new Map(state.agents.map((a) => [a.id, a]));
-  const rows = Object.values(ts.agents || {})
-    .sort((a, b) => (b.delta_effective_10m || 0) - (a.delta_effective_10m || 0) || (b.delta_effective_1h || 0) - (a.delta_effective_1h || 0))
-    .map((r) => {
-      const ag = agMap.get(r.agent_id);
-      const label = ag ? `[#${ag.short_code}] ${ag.display_name}` : r.agent_id;
-      const pct = ag?.meta?.token_usage?.rate_limit_used_pct;
-      return `
-        <div class="tok-row">
-          <div>
-            <strong>${esc(label)}</strong>
-            <div class="tok-sub">${esc(hostName(r.host, false))} · ${esc(r.tool)}${typeof pct === "number" ? ` · 周期配额 ${pct.toFixed(0)}%` : ""}</div>
-          </div>
-          <div class="tok-nums">
-            <div>${win}m：<strong>+${fmtTokens(r.delta_effective_10m)}</strong> <span class="tok-muted">(总 +${fmtTokens(r.delta_total_10m)})</span></div>
-            <div class="tok-sub">1h：+${fmtTokens(r.delta_effective_1h)} · 累计 ${fmtTokens(r.latest_total)}</div>
-          </div>
-        </div>
-      `;
-    }).join("") || `<div style="color:var(--text-muted);font-size:13px">暂无 Token 采样数据（待 Daemon 下一次心跳上报）</div>`;
-
-  const alerts = (ts.recent_alerts || []).slice(0, 10).map((al) => `
-    <div class="tok-alert-row">
-      <div style="display:flex;justify-content:space-between;gap:8px">
-        <strong>${esc(al.title)}</strong>
-        <span class="tok-muted">${fmtTime(al.created_at)}</span>
-      </div>
-      <div class="tok-sub">${esc(al.body)}</div>
-      <div class="tok-muted">通道：${esc(al.channel || "none")} · ${al.delivery_ok ? "✅ 已推送" : "⚠️ " + esc(al.delivery_detail)}</div>
-    </div>
-  `).join("") || `<div style="color:var(--text-muted);font-size:13px">最近无异常消耗告警 👍</div>`;
-
-  openModal("📊 Token 实时监控与异常告警（只告警、不限制）", `
-    <div class="info-box">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-        <div>
-          <h4>全设备实时增量（有效新增 = 非缓存输入 + 输出）</h4>
-          <div style="font-size:13.5px">
-            近 ${win} 分钟：<strong>+${fmtTokens(g.delta_effective_10m || 0)}</strong>
-            <span class="tok-muted">（输出 +${fmtTokens(g.delta_output_10m || 0)} / 含缓存 +${fmtTokens(g.delta_total_10m || 0)}）</span><br/>
-            近 1 小时：<strong>+${fmtTokens(g.delta_effective_1h || 0)}</strong>
-            <span class="tok-muted">（输出 +${fmtTokens(g.delta_output_1h || 0)} / 含缓存 +${fmtTokens(g.delta_total_1h || 0)}）</span>
-          </div>
-        </div>
-        <div style="display:flex;gap:8px">
-          <button class="sm-btn accent" id="btnTestBarkNow">🔔 发送测试推送</button>
-          <button class="sm-btn" id="btnOpenSettingsFromTok">⚙ 调阈值</button>
-        </div>
-      </div>
-    </div>
-    <div class="info-box"><h4>各 AI 窗口实时消耗</h4>${rows}</div>
-    <div class="info-box"><h4>最近告警记录</h4>${alerts}</div>
-  `);
-  $("btnTestBarkNow").onclick = async () => {
-    try {
-      const r = await api("/api/tokens/test-alert", { method: "POST", body: JSON.stringify({}) });
-      toast(`✅ 测试推送已发送（${r.detail}）`, "ok");
-      showTokenModal();
-    } catch (err) {
-      toast(`推送失败：${err.message}`, "err");
-    }
-  };
-  $("btnOpenSettingsFromTok").onclick = showSettingsModal;
+  switchMainView("analytics");
 }
 
 function showSettingsModal() {
   const s = state.settings;
   const tm = s.token_monitor || {};
-  openModal("⚙ 护栏、Token 监控与项目设置", `
+  const pricing = tm.pricing || {
+    antigravity: { uncached_input: 2.0, cached_input: 0.2, output: 12.0 },
+    codex: { uncached_input: 2.5, cached_input: 0.25, output: 10.0 },
+    claude: { uncached_input: 3.0, cached_input: 0.3, output: 15.0 },
+    gemini: { uncached_input: 1.25, cached_input: 0.125, output: 10.0 },
+    default: { uncached_input: 2.5, cached_input: 0.25, output: 10.0 },
+  };
+  const priceKeys = ["antigravity", "codex", "claude", "gemini", "default"];
+  const pricingRowsHtml = priceKeys.map((k) => {
+    const p = pricing[k] || { uncached_input: 2.5, cached_input: 0.25, output: 10.0 };
+    return `
+      <div style="font-weight:600;color:var(--text-main)">${esc(k)}</div>
+      <input class="form-input" type="number" step="0.01" min="0" id="pr_${k}_in" value="${p.uncached_input ?? 2.5}" />
+      <input class="form-input" type="number" step="0.01" min="0" id="pr_${k}_cache" value="${p.cached_input ?? 0.25}" />
+      <input class="form-input" type="number" step="0.01" min="0" id="pr_${k}_out" value="${p.output ?? 10.0}" />
+    `;
+  }).join("");
+  const hourOpts = Array.from({ length: 24 }, (_, h) => {
+    const sel = Number(tm.daily_digest_hour ?? 22) === h ? "selected" : "";
+    return `<option value="${h}" ${sel}>每日 ${String(h).padStart(2, "0")}:00</option>`;
+  }).join("");
+
+  openModal("⚙ 护栏、Token 监控、单价与日报设置", `
     <div class="info-box">
       <h4>通信护栏</h4>
       <div class="form-group">
@@ -899,17 +1506,35 @@ function showSettingsModal() {
       </div>
       <div class="form-group">
         <label>敏感操作拦截词（每行一个）</label>
-        <textarea class="form-input" id="setKws" rows="5">${esc((s.sensitive_keywords || []).join("\n"))}</textarea>
+        <textarea class="form-input" id="setKws" rows="4">${esc((s.sensitive_keywords || []).join("\n"))}</textarea>
       </div>
     </div>
 
     <div class="info-box">
-      <h4>📊 Token 异常消耗监控（只 Bark / Webhook 告警，不拦截）</h4>
-      <div class="form-group">
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-          <input type="checkbox" id="tmEnabled" ${tm.enabled !== false ? "checked" : ""} />
-          <span>启用实时 Token 异常监控</span>
-        </label>
+      <h4>📊 Token 异常监控与每日日报（只 Bark / Webhook 告警，不拦截）</h4>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" id="tmEnabled" ${tm.enabled !== false ? "checked" : ""} />
+            <span>启用实时 Token 异常监控</span>
+          </label>
+        </div>
+        <div class="form-group">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" id="tmDigestEnabled" ${tm.daily_digest_enabled ? "checked" : ""} />
+            <span>启用每日自动 Bark 用量日报</span>
+          </label>
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label>每日日报发送时间（服务端本地时间）</label>
+          <select class="form-input" id="tmDigestHour">${hourOpts}</select>
+        </div>
+        <div class="form-group">
+          <label>采样数据保留天数（1–30 天）</label>
+          <input class="form-input" type="number" id="tmRetention" min="1" max="30" value="${tm.retention_days ?? 7}" />
+        </div>
       </div>
       <div class="form-group">
         <label>Bark 推送基址（例如 https://api.day.app/你的Key）</label>
@@ -949,9 +1574,25 @@ function showSettingsModal() {
           <input class="form-input" type="number" id="tmGlobEff" value="${tm.global_effective_1h ?? 1500000}" />
         </div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+    </div>
+
+    <div class="info-box">
+      <h4>💰 等效 API 参考单价（美元 / 百万 Token，仅用于估算价值）</h4>
+      <div class="form-group" style="max-width:220px">
+        <label>美元兑人民币汇率（USD → CNY）</label>
+        <input class="form-input" type="number" step="0.01" min="0.1" id="tmFxCny" value="${tm.fx_cny ?? 7.2}" />
+      </div>
+      <div class="pricing-grid">
+        <div class="pricing-grid-head">工具 / 模型</div>
+        <div class="pricing-grid-head">非缓存输入 ($)</div>
+        <div class="pricing-grid-head">缓存读取 ($)</div>
+        <div class="pricing-grid-head">模型输出 ($)</div>
+        ${pricingRowsHtml}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
         <button class="sm-btn accent" id="btnSaveSet">保存全部设置</button>
         <button class="sm-btn" id="btnTestAlertSet">🔔 保存并测试推送</button>
+        <button class="sm-btn" id="btnDigestNowSet">📨 保存并立即发日报</button>
       </div>
     </div>
 
@@ -987,6 +1628,14 @@ function showSettingsModal() {
   `);
 
   async function saveAllSettings() {
+    const newPricing = {};
+    for (const k of priceKeys) {
+      newPricing[k] = {
+        uncached_input: Number($(`pr_${k}_in`).value) || 0,
+        cached_input: Number($(`pr_${k}_cache`).value) || 0,
+        output: Number($(`pr_${k}_out`).value) || 0,
+      };
+    }
     await api("/api/settings", {
       method: "PATCH",
       body: JSON.stringify({
@@ -995,6 +1644,9 @@ function showSettingsModal() {
         sensitive_keywords: $("setKws").value.split("\n").map((x) => x.trim()).filter(Boolean),
         token_monitor: {
           enabled: $("tmEnabled").checked,
+          daily_digest_enabled: $("tmDigestEnabled").checked,
+          daily_digest_hour: Number($("tmDigestHour").value) || 0,
+          retention_days: Number($("tmRetention").value) || 7,
           bark_url: $("tmBarkUrl").value.trim(),
           bark_group: $("tmBarkGroup").value.trim() || "AIHUB",
           webhook_url: $("tmWebhookUrl").value.trim(),
@@ -1003,6 +1655,8 @@ function showSettingsModal() {
           agent_total_10m: Number($("tmAgentTot").value) || 15000000,
           unattended_effective_10m: Number($("tmUnattEff").value) || 150000,
           global_effective_1h: Number($("tmGlobEff").value) || 1500000,
+          fx_cny: Number($("tmFxCny").value) || 7.2,
+          pricing: newPricing,
         },
       }),
     });
@@ -1012,6 +1666,7 @@ function showSettingsModal() {
     await saveAllSettings();
     closeModal();
     toast("设置已保存", "ok");
+    if (state.activeView === "analytics") refreshAnalytics();
   };
   $("btnTestAlertSet").onclick = async () => {
     try {
@@ -1020,6 +1675,16 @@ function showSettingsModal() {
       toast(`✅ 测试推送已发送（${r.detail}）`, "ok");
     } catch (err) {
       toast(`推送失败：${err.message}`, "err");
+    }
+  };
+  $("btnDigestNowSet").onclick = async () => {
+    try {
+      await saveAllSettings();
+      const r = await api("/api/tokens/send-digest", { method: "POST", body: JSON.stringify({}) });
+      toast(`✅ 今日日报已发送（${r.detail}）`, "ok");
+      if (state.activeView === "analytics") refreshAnalytics();
+    } catch (err) {
+      toast(`发送日报失败：${err.message}`, "err");
     }
   };
   $("btnAddProj").onclick = async () => {
@@ -1079,12 +1744,29 @@ document.querySelectorAll(".seg-btn[data-group]").forEach((btn) => {
   };
 });
 
+document.querySelectorAll(".view-tab[data-view]").forEach((btn) => {
+  btn.onclick = () => switchMainView(btn.dataset.view);
+});
+
 document.querySelectorAll(".mob-tab").forEach((btn) => {
   btn.onclick = () => {
+    if (btn.dataset.pane === "analytics") {
+      switchMainView("analytics");
+      return;
+    }
+    switchMainView("board");
     document.querySelectorAll(".mob-tab").forEach((x) => x.classList.toggle("active", x === btn));
     $("paneLeft").classList.toggle("active", btn.dataset.pane === "left");
     $("paneRight").classList.toggle("active", btn.dataset.pane === "right");
   };
 });
 
+function scheduleAnalyticsRefresh() {
+  setTimeout(() => {
+    if (state.activeView === "analytics") refreshAnalytics();
+    scheduleAnalyticsRefresh();
+  }, 30000);
+}
+
 connectWS();
+scheduleAnalyticsRefresh();

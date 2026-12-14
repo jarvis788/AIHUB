@@ -13,6 +13,7 @@
 - Connect multiple AI coding assistants (Codex, Claude Code, Antigravity, Gemini CLI) across Windows, macOS, and Linux without manual copy-pasting or `to_ai.md` handoff files.
 - Monitor every running AI session across machines from one real-time WebSocket cockpit grouped by device or project.
 - Prevent silent runaway Token burn without rigid turn caps: cross-AI threads pass straight through by default (`max_auto_hops = 0`), while daemons read first-party Codex (`state_5.sqlite` + `rollout_path`) and Antigravity (`transcript.jsonl`) telemetry and send instant Bark or generic JSON Webhook alerts on anomalous burn.
+- Compare Token consumption across AI windows, machines, and tools in a dedicated zero-dependency full-screen Analytics Dashboard (`10m`/`1h`/`24h`/`7d`/`all`, 7-day SQLite retention, pure-SVG trend charts, 2–4 window side-by-side PK compare, cache hit rate %, customizable USD/CNY equivalent API cost estimation, UTF-8 CSV export via `/api/tokens/export.csv`, and optional daily Bark digest via `/api/tokens/send-digest`).
 - Guard risky actions (`git push`, `rm -rf`, billing/deployment changes) with a one-click desktop/mobile human approval gate.
 - Prevent multiple AI agents from opening the same heavy IDE or Unreal Engine project simultaneously via global resource mutex locks.
 - Launch isolated, workspace-verified Windows Antigravity sessions from Web UI or MCP (`hub_new_chat`).

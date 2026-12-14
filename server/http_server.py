@@ -30,6 +30,7 @@ class HubHTTPServer:
         self.mcp = mcp
         self._server: Optional[asyncio.AbstractServer] = None
         self._ping_task: Optional[asyncio.Task] = None
+        self._digest_task: Optional[asyncio.Task] = None
 
     async def start(self) -> None:
         self._server = await asyncio.start_server(
@@ -39,10 +40,13 @@ class HubHTTPServer:
             limit=4 * 1024 * 1024,
         )
         self._ping_task = asyncio.create_task(self._ws_keepalive_loop())
+        self._digest_task = asyncio.create_task(self._daily_digest_loop())
 
     async def stop(self) -> None:
         if self._ping_task:
             self._ping_task.cancel()
+        if self._digest_task:
+            self._digest_task.cancel()
         for ws in list(self.hub.ui_sockets):
             await ws.close(1001, "Server shutting down")
         for ws in list(self.hub.daemon_sockets.values()):
@@ -64,6 +68,18 @@ class HubHTTPServer:
                     await ws.send_ping()
                 except Exception:
                     await self.hub.detach_daemon(host, ws)
+
+    async def _daily_digest_loop(self) -> None:
+        while True:
+            await asyncio.sleep(60)
+            try:
+                res = await self.hub.token_monitor.maybe_send_daily_digest()
+                if res and res.get("alert"):
+                    await self.hub.broadcast_ui("token_alert", res["alert"])
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                pass
 
     async def _read_http_request(
         self, reader: asyncio.StreamReader
@@ -379,12 +395,34 @@ class HubHTTPServer:
                 await self.hub.broadcast_ui("settings_updated", updated)
                 return self._json_resp(updated)
 
-        # Token monitoring & alert test
+        # Token monitoring, analytics, CSV export & alerts
         if path == "/api/tokens/summary" and method == "GET":
             return self._json_resp(self.hub.token_monitor.get_summary())
 
+        if path == "/api/tokens/analytics" and method == "GET":
+            rng = query.get("range", ["1h"])[0]
+            return self._json_resp(self.hub.token_monitor.get_analytics(range_key=rng))
+
+        if path == "/api/tokens/export.csv" and method == "GET":
+            rng = query.get("range", ["24h"])[0]
+            fname, csv_bytes = self.hub.token_monitor.export_analytics_csv(range_key=rng)
+            return (
+                200,
+                {
+                    "Content-Type": "text/csv; charset=utf-8",
+                    "Content-Disposition": f'attachment; filename="{fname}"',
+                    "Cache-Control": "no-cache",
+                },
+                csv_bytes,
+            )
+
         if path == "/api/tokens/test-alert" and method == "POST":
             res = await self.hub.token_monitor.send_test_alert()
+            await self.hub.broadcast_ui("token_alert", res["alert"])
+            return self._json_resp(res, status=200 if res.get("ok") else 400)
+
+        if path == "/api/tokens/send-digest" and method == "POST":
+            res = await self.hub.token_monitor.send_daily_digest(manual=True)
             await self.hub.broadcast_ui("token_alert", res["alert"])
             return self._json_resp(res, status=200 if res.get("ok") else 400)
 
