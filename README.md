@@ -93,6 +93,11 @@ flowchart LR
 
 ## 🚀 3-Step Quick Start
 
+> **No dedicated server required!** AIHUB uses only ~28 MB of RAM and runs right on your everyday **Windows PC or Mac**:
+> - **Single PC (multi-window)**: Run `python3 -m server.main` locally on `127.0.0.1:8780` — unify multiple Codex / Antigravity / Claude Code windows on one computer with zero extra hardware or firewall changes.
+> - **Multi-PC on LAN (no server needed)**: Run `--host 0.0.0.0 --port 8780` on your main desktop PC or Mac (if Windows Firewall prompts, allow port `8780` on **Private networks**), and connect your other machines to its LAN IP.
+> - **24/7 Mini PC / NAS / Raspberry Pi / Docker (optional)**: Only needed if you want the hub to stay online while your main computer sleeps.
+
 ### Requirements
 
 - **Server**: Python **3.11+** (or Docker)

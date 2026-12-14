@@ -191,6 +191,7 @@
 
     <section class="section" id="quickstart">
       <h2 id="qsHeading">🚀 3-Step Quick Start</h2>
+      <div class="card" id="qsNote" style="margin-bottom:18px;border-color:rgba(56,189,248,0.45);background:rgba(56,189,248,0.08)"></div>
       <div id="qsBlocks"></div>
     </section>
 
@@ -232,6 +233,7 @@
           ["🪟", "Isolated Windows New Chat", "Launch a clean, workspace-verified Antigravity conversation on Windows from Web UI or MCP hub_new_chat without touching existing chats."],
         ],
         qsHeading: "🚀 3-Step Quick Start",
+        qsNoteHtml: '<strong>💡 No dedicated server required!</strong> Run AIHUB directly on your everyday <strong>Windows PC or Mac</strong> (~28 MB RAM). Works on a <strong>single PC</strong> (connecting multiple local AI windows) or across <strong>LAN devices</strong> using your main desktop as host (allow port <code>8780</code> on Private networks if Windows Firewall prompts). A 24/7 mini PC / NAS / Docker box is completely optional.',
         qs: [
           ["1. Start Server (Pure Python or Docker Compose)", "git clone https://github.com/jarvis788/AIHUB.git\ncd AIHUB\npython3 -m server.main --host 0.0.0.0 --port 8780\n# Or with Docker:\ndocker compose up -d --build"],
           ["2. Run Zero-Install Daemon on Each Computer", "# Windows\nnode --no-warnings daemon/host-daemon.mjs --hub http://<SERVER_IP>:8780 --host WIN\n# macOS / Linux (supports any custom host name)\nnode --no-warnings daemon/host-daemon.mjs --hub http://<SERVER_IP>:8780 --host MAC"],
@@ -270,6 +272,7 @@
           ["🪟", "Windows 独立新聊天", "从网页或 MCP 一键在 Windows 拉起全新 Antigravity 会话，核对目录后精准投递首信，绝不污染旧窗口。"],
         ],
         qsHeading: "🚀 3 分钟快速上手",
+        qsNoteHtml: '<strong>💡 不需要单独买服务器！</strong> AIHUB 仅占约 28 MB 内存，直接跑在你的 <strong>Windows 台式机或 Mac 主机</strong>上即可。<strong>单台电脑</strong>多窗口互通直接本机跑；<strong>多台电脑局域网直连</strong>只需用主力机跑服务端（若 Windows 弹防火墙，勾选专用网络放行 <code>8780</code> 端口）。小主机 / NAS / Docker 只是为了 24 小时不关机，完全可选。',
         qs: [
           ["1. 启动零依赖服务端（纯 Python 或 Docker Compose）", "git clone https://github.com/jarvis788/AIHUB.git\ncd AIHUB\npython3 -m server.main --host 0.0.0.0 --port 8780\n# 或一行 Docker 启动：\ndocker compose up -d --build"],
           ["2. 在每台电脑运行零安装轻量后台", "# Windows\nnode --no-warnings daemon/host-daemon.mjs --hub http://<SERVER_IP>:8780 --host WIN\n# macOS / Linux（--host 支持任意自定义设备名）\nnode --no-warnings daemon/host-daemon.mjs --hub http://<SERVER_IP>:8780 --host MAC"],
@@ -326,6 +329,7 @@
         .join("");
 
       document.getElementById("qsHeading").textContent = c.qsHeading;
+      document.getElementById("qsNote").innerHTML = c.qsNoteHtml;
       document.getElementById("qsBlocks").innerHTML = c.qs
         .map(([title, code], i) => `
           <div class="code-card">
