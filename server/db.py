@@ -683,16 +683,54 @@ class HubDB:
             project_id = "general"
 
         agent_id = (data.get("id") or data.get("agent_id") or "").strip()
+        sid = (data.get("session_id") or "").strip()
+        src_hint = (data.get("source") or "mcp").strip().lower()
+
+        def _norm_dir(p: str) -> str:
+            return p.replace("\\", "/").rstrip("/").lower()
+
+        if agent_id:
+            # Resolve short code (e.g. "W36") to its real agent_id instead of creating a duplicate
+            direct = self._fetchone("SELECT id FROM agents WHERE id = ?", (agent_id,))
+            if not direct:
+                resolved = self.find_agent_by_ref(agent_id)
+                if resolved and (not data.get("host") or resolved["host"].upper() == host):
+                    agent_id = resolved["id"]
+
         if not agent_id:
-            # Reuse existing agent with same host+tool+session_id if present
-            sid = (data.get("session_id") or "").strip()
+            # 1) Reuse existing agent with same host+tool+session_id if present
             if sid:
                 found = self._fetchone(
-                    "SELECT id FROM agents WHERE host = ? AND tool = ? AND session_id = ? AND archived = 0",
+                    "SELECT id FROM agents WHERE host = ? AND LOWER(tool) = LOWER(?) AND session_id = ? AND archived = 0",
                     (host, tool, sid),
                 )
                 if found:
                     agent_id = found["id"]
+            # 2) When an MCP agent registers without agent_id/session_id, link to the matching
+            #    live daemon-discovered session on the same host+tool so we preserve session_id & codex_queue
+            if not agent_id and not sid and src_hint != "daemon":
+                cands = self._fetchall(
+                    """
+                    SELECT id, workdir, project_id, session_id
+                    FROM agents
+                    WHERE host = ? AND LOWER(tool) = LOWER(?) AND source = 'daemon'
+                      AND archived = 0 AND session_id != '' AND status IN ('running', 'idle')
+                    ORDER BY last_activity_at DESC, last_seen DESC
+                    LIMIT 20
+                    """,
+                    (host, tool),
+                )
+                if cands:
+                    nw = _norm_dir(workdir)
+                    matched = None
+                    if nw:
+                        matched = next((c for c in cands if _norm_dir(c.get("workdir") or "") == nw), None)
+                    if not matched and project_id != "general":
+                        matched = next((c for c in cands if (c.get("project_id") or "") == project_id), None)
+                    if not matched and len(cands) == 1:
+                        matched = cands[0]
+                    if matched:
+                        agent_id = matched["id"]
             if not agent_id:
                 agent_id = new_id(f"{host.lower()}-{tool.lower().replace(' ', '')[:8]}")
 
@@ -745,6 +783,21 @@ class HubDB:
             else (existing["archived"] if existing else 0)
         )
 
+        final_sid = pick("session_id", "")
+        final_source = (
+            "daemon"
+            if (existing is not None and existing["source"] == "daemon")
+            else pick("source", "mcp")
+        )
+        final_wake = pick("wake_mode", "gui_notify")
+        if (
+            tool.lower() == "codex"
+            and final_sid
+            and final_wake == "gui_notify"
+            and not data.get("wake_mode")
+        ):
+            final_wake = "codex_queue"
+
         with self._lock:
             self.conn.execute(
                 """
@@ -789,10 +842,10 @@ class HubDB:
                     pick("window_label", ""),
                     workdir or (existing["workdir"] if existing else ""),
                     project_id if (data.get("project_id") or workdir or not existing) else existing["project_id"],
-                    pick("session_id", ""),
+                    final_sid,
                     data.get("pid") if "pid" in data else (existing["pid"] if existing else None),
-                    pick("wake_mode", "gui_notify"),
-                    pick("source", "mcp"),
+                    final_wake,
+                    final_source,
                     status,
                     summary,
                     data.get("current_task_id") if "current_task_id" in data and data["current_task_id"] is not None else (existing["current_task_id"] if existing else ""),

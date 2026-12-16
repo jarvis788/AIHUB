@@ -559,7 +559,56 @@ async def run_all_tests() -> None:
             finally:
                 hub.token_monitor.notifier = orig_notifier
 
-            print("ALL 18 END-TO-END TESTS PASSED!")
+            # 19. Ghost-agent dedup: MCP hub_register without session_id or with short_code merges into daemon session
+            daemon_codex = db.upsert_agent(
+                {
+                    "id": "mac-codex-01a27b3b-d9f",
+                    "host": "MAC",
+                    "tool": "Codex",
+                    "alias": "原始守护会话",
+                    "workdir": "~/projects/demo-app",
+                    "session_id": "01a27b3b-d9fc-7422-a402-cb28fbb7563f",
+                    "wake_mode": "codex_queue",
+                    "source": "daemon",
+                    "status": "running",
+                }
+            )
+            dc_id = daemon_codex["id"]
+            dc_code = daemon_codex["short_code"]
+            # 19a. MCP registers with same host+tool+workdir and NO agent_id/session_id -> must merge, keep codex_queue
+            r_merge = await mcp_call(
+                "hub_register",
+                {
+                    "host": "MAC",
+                    "tool": "Codex",
+                    "alias": "跨机协作真任务名",
+                    "workdir": "~/projects/demo-app",
+                    "status": "running",
+                    "summary": "已改名但保留唤醒能力",
+                },
+            )
+            assert r_merge["agent"]["id"] == dc_id, f"Created ghost instead of merging: {r_merge}"
+            assert r_merge["agent"]["short_code"] == dc_code
+            assert r_merge["agent"]["session_id"] == "01a27b3b-d9fc-7422-a402-cb28fbb7563f"
+            assert r_merge["agent"]["wake_mode"] == "codex_queue"
+            assert r_merge["agent"]["source"] == "daemon"
+            assert r_merge["agent"]["alias"] == "跨机协作真任务名"
+
+            # 19b. MCP registers passing short_code as agent_id -> must resolve instead of creating id=short_code
+            r_sc = await mcp_call(
+                "hub_register",
+                {
+                    "agent_id": dc_code,
+                    "host": "MAC",
+                    "tool": "Codex",
+                    "summary": "通过短号更新不建分身",
+                },
+            )
+            assert r_sc["agent"]["id"] == dc_id, f"Short code created duplicate: {r_sc}"
+            assert r_sc["agent"]["short_code"] == dc_code
+            assert r_sc["agent"]["wake_mode"] == "codex_queue"
+
+            print("ALL 19 END-TO-END TESTS PASSED!")
         finally:
             await srv.stop()
             db.close()

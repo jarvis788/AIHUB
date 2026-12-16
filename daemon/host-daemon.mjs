@@ -620,6 +620,14 @@ function buildWakePrompt(msg, targetAgent) {
   ].join("\n");
 }
 
+function resolveCodexBin() {
+  if (IS_WIN) return "pwsh";
+  for (const cand of ["/opt/homebrew/bin/codex", "/usr/local/bin/codex"]) {
+    if (fs.existsSync(cand)) return cand;
+  }
+  return "codex";
+}
+
 async function handleDelivery(pkt) {
   const { delivery_id: deliveryId, message: msg, target_agent: target } = pkt;
   const wakeMode = target.wake_mode || "gui_notify";
@@ -630,14 +638,30 @@ async function handleDelivery(pkt) {
 
   if (wakeMode === "codex_queue" && target.session_id) {
     try {
-      const child = spawn(
-        IS_WIN ? "pwsh" : "/opt/homebrew/bin/codex",
-        IS_WIN
-          ? ["-NoProfile", "-Command", "codex", "queue", "--thread", target.session_id, "--message", prompt, "--resume"]
-          : ["queue", "--thread", target.session_id, "--message", prompt, "--resume"],
-        { cwd, windowsHide: true }
-      );
-      const code = await new Promise((res) => child.on("close", res));
+      const bin = resolveCodexBin();
+      const args = IS_WIN
+        ? [
+            "-NoProfile",
+            "-Command",
+            "& codex queue --thread $env:AIHUB_CODEX_THREAD --message $env:AIHUB_CODEX_MSG --resume",
+          ]
+        : ["queue", "--thread", String(target.session_id), "--message", prompt, "--resume"];
+      const env = IS_WIN
+        ? {
+            ...process.env,
+            AIHUB_CODEX_THREAD: String(target.session_id),
+            AIHUB_CODEX_MSG: prompt,
+          }
+        : process.env;
+      const child = spawn(bin, args, { cwd, windowsHide: true, env, stdio: ["ignore", "pipe", "pipe"] });
+      let errText = "";
+      child.stderr?.on("data", (c) => {
+        if (errText.length < 500) errText += String(c);
+      });
+      const code = await new Promise((res, rej) => {
+        child.once("error", rej);
+        child.once("close", res);
+      });
       if (code === 0) {
         sendWs({
           type: "delivery_ack",
@@ -647,7 +671,7 @@ async function handleDelivery(pkt) {
         });
         return;
       }
-      throw new Error(`exit ${code}`);
+      throw new Error(`exit ${code}${errText.trim() ? `: ${errText.trim().slice(0, 200)}` : ""}`);
     } catch (err) {
       log(`codex_queue fallback to desktop notify: ${err.message}`);
     }
