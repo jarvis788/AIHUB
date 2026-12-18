@@ -6,6 +6,8 @@
   把 Windows、macOS、Linux 上的 Antigravity、Codex、Claude Code 连成一体 —— 零依赖、仅占 28 MB 内存。
 </h3>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-jarvis788-aihub-c7592f7f/badge.svg)](https://www.tensorblock.co/mcp/servers/github-jarvis788-aihub-c7592f7f)
+
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-38bdf8.svg?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab.svg?style=flat-square" alt="Python 3.11+" />
