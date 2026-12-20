@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from .config import DEFAULT_MODEL_PRICING
@@ -26,6 +26,23 @@ def format_tokens(n: int) -> str:
     if abs_v >= 1_000:
         return f"{val / 1_000:.1f}K"
     return str(val)
+
+
+def _parse_iso_epoch(raw: Any) -> Optional[float]:
+    if not raw or not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    try:
+        if s.endswith("Z") or s.endswith("z"):
+            s = s[:-1] + "+00:00"
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return None
 
 
 def _send_http_bark(
@@ -443,39 +460,63 @@ class TokenMonitor:
                     )
 
         # Rule D: Account rate-limit % milestones (e.g. Codex 80% / 90% / 95%)
-        milestones = sorted(int(x) for x in (tm.get("rate_limit_pcts") or [80, 90, 95]))
-        for ag, pct in quota_checks:
-            host = str(ag.get("host") or "")
-            tool = str(ag.get("tool") or "")
-            # Reset lower milestones if usage dropped back below 50% (new billing/weekly window)
-            if pct < 50:
-                for m in milestones:
-                    self._quota_alerted.pop((host, tool, m), None)
-                continue
-            crossed = [m for m in milestones if pct >= m]
-            if not crossed:
-                continue
-            highest = max(crossed)
-            key = (host, tool, highest)
-            last_ts = self._quota_alerted.get(key)
-            if last_ts is None or (now_epoch - last_ts) >= 6 * 3600:
-                # Mark all crossed milestones so we only alert the highest crossed one
-                for m in crossed:
-                    self._quota_alerted[(host, tool, m)] = now_epoch
-                title = f"AIHUB {tool} 周期额度已用 {pct:.0f}%"
-                body = f"{host} 上 {tool} 账号周期配额已达 {pct:.1f}%（预警线 {highest}%），请注意余量。"
-                fired.append(
-                    await self._fire_alert(
-                        tm=tm,
-                        rule_id=f"rate_limit_{highest}",
-                        title=title,
-                        body=body,
-                        agent_id=str(ag.get("id") or ""),
-                        host=host,
-                        details={"host": host, "tool": tool, "used_percent": pct, "milestone": highest},
-                        now_epoch=now_epoch,
-                    )
+        # Aggregate per (host, tool) and evaluate only the single freshest session reading
+        # to avoid mixed old/new sessions clearing cooldown and spamming every sync cycle.
+        if tm.get("rate_limit_enabled", True) and quota_checks:
+            milestones = sorted(int(x) for x in (tm.get("rate_limit_pcts") or [80, 90, 95]))
+            latest_by_acct: Dict[
+                Tuple[str, str],
+                Tuple[Tuple[int, float, int, int], Dict[str, Any], float, Optional[float]],
+            ] = {}
+            for idx, (ag, pct) in enumerate(quota_checks):
+                host = str(ag.get("host") or "")
+                tool = str(ag.get("tool") or "")
+                meta = ag.get("meta") if isinstance(ag.get("meta"), dict) else {}
+                updated_ts = _parse_iso_epoch(meta.get("updated_iso"))
+                cand_key = (
+                    1 if updated_ts is not None else 0,
+                    updated_ts if updated_ts is not None else float("-inf"),
+                    1 if str(ag.get("status") or "").lower() == "running" else 0,
+                    -idx,
                 )
+                acct_key = (host, tool)
+                prev_best = latest_by_acct.get(acct_key)
+                if prev_best is None or cand_key > prev_best[0]:
+                    latest_by_acct[acct_key] = (cand_key, ag, pct, updated_ts)
+
+            for (host, tool), (_, ag, pct, updated_ts) in latest_by_acct.items():
+                # Skip stale historical snapshots (> 1 hour old) when updated_iso is present
+                if updated_ts is not None and (now_epoch - updated_ts) > 3600:
+                    continue
+                # Reset lower milestones if usage dropped back below 50% (new billing/weekly window)
+                if pct < 50:
+                    for m in milestones:
+                        self._quota_alerted.pop((host, tool, m), None)
+                    continue
+                crossed = [m for m in milestones if pct >= m]
+                if not crossed:
+                    continue
+                highest = max(crossed)
+                key = (host, tool, highest)
+                last_ts = self._quota_alerted.get(key)
+                if last_ts is None or (now_epoch - last_ts) >= 6 * 3600:
+                    # Mark all crossed milestones so we only alert the highest crossed one
+                    for m in crossed:
+                        self._quota_alerted[(host, tool, m)] = now_epoch
+                    title = f"AIHUB {tool} 周期额度已用 {pct:.0f}%"
+                    body = f"{host} 上 {tool} 账号周期配额已达 {pct:.1f}%（预警线 {highest}%），请注意余量。"
+                    fired.append(
+                        await self._fire_alert(
+                            tm=tm,
+                            rule_id=f"rate_limit_{highest}",
+                            title=title,
+                            body=body,
+                            agent_id=str(ag.get("id") or ""),
+                            host=host,
+                            details={"host": host, "tool": tool, "used_percent": pct, "milestone": highest},
+                            now_epoch=now_epoch,
+                        )
+                    )
 
         return fired
 

@@ -40,6 +40,7 @@ const state = {
       unattended_auto_hops: 6,
       global_effective_1h: 1500000,
       global_total_1h: 60000000,
+      rate_limit_enabled: true,
       rate_limit_pcts: [80, 90, 95],
       cooldown_minutes: 20,
       retention_days: 7,
@@ -1526,6 +1527,12 @@ function showSettingsModal() {
           </label>
         </div>
       </div>
+      <div class="form-group">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="tmRateLimitEnabled" ${tm.rate_limit_enabled !== false ? "checked" : ""} />
+          <span>启用周期配额百分比提醒（如 Codex 80%/90%/95%）</span>
+        </label>
+      </div>
       <div class="form-row-2">
         <div class="form-group">
           <label>每日日报发送时间（服务端本地时间）</label>
@@ -1644,6 +1651,7 @@ function showSettingsModal() {
         sensitive_keywords: $("setKws").value.split("\n").map((x) => x.trim()).filter(Boolean),
         token_monitor: {
           enabled: $("tmEnabled").checked,
+          rate_limit_enabled: $("tmRateLimitEnabled").checked,
           daily_digest_enabled: $("tmDigestEnabled").checked,
           daily_digest_hour: Number($("tmDigestHour").value) || 0,
           retention_days: Number($("tmRetention").value) || 7,

@@ -11,6 +11,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -608,7 +609,131 @@ async def run_all_tests() -> None:
             assert r_sc["agent"]["short_code"] == dc_code
             assert r_sc["agent"]["wake_mode"] == "codex_queue"
 
-            print("ALL 19 END-TO-END TESTS PASSED!")
+            # 20. Rate-limit alert regression: independent toggle, mixed fresh/stale batch dedup, stale snapshot skip
+            iso = lambda ep: datetime.fromtimestamp(ep, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            rl_alerts_pushed = []
+            orig_rl_notifier = hub.token_monitor.notifier
+
+            async def fake_rl_notifier(tm_cfg, title, body, details):
+                rl_alerts_pushed.append((title, body, details))
+                return True, "bark", "Bark HTTP 200"
+
+            hub.token_monitor.notifier = fake_rl_notifier
+            try:
+                t_rl = time.time() + 1000.0
+
+                # 20a. rate_limit_enabled=False blocks rate_limit_* while keeping agent_spike active
+                st, _, rl_set = await call(
+                    "/api/settings",
+                    "PATCH",
+                    {"token_monitor": {"enabled": True, "rate_limit_enabled": False}},
+                )
+                assert st == 200 and rl_set["token_monitor"]["rate_limit_enabled"] is False, rl_set
+
+                rl_off_ag = {
+                    "id": "win-codex-rl-off",
+                    "host": "WIN_RL_OFF",
+                    "tool": "Codex",
+                    "status": "running",
+                    "meta": {
+                        "updated_iso": iso(t_rl - 10),
+                        "token_usage": {
+                            "total_tokens": 1_000_000,
+                            "effective_tokens": 100_000,
+                            "output_tokens": 20_000,
+                            "rate_limit_used_pct": 87.0,
+                        },
+                    },
+                }
+                assert await hub.token_monitor.ingest_host_agents("WIN_RL_OFF", [rl_off_ag], now_epoch=t_rl) == []
+                rl_off_ag["meta"]["token_usage"]["total_tokens"] = 5_000_000
+                rl_off_ag["meta"]["token_usage"]["effective_tokens"] = 500_000
+                rl_off_ag["meta"]["token_usage"]["output_tokens"] = 80_000
+                rl_off_ag["meta"]["updated_iso"] = iso(t_rl + 20)
+                a_off = await hub.token_monitor.ingest_host_agents("WIN_RL_OFF", [rl_off_ag], now_epoch=t_rl + 30)
+                off_rules = {a["rule_id"] for a in a_off}
+                assert "agent_spike" in off_rules, f"agent_spike should still fire when rate_limit_enabled=False: {off_rules}"
+                assert not any(r.startswith("rate_limit_") for r in off_rules), f"rate_limit should be suppressed: {off_rules}"
+
+                # Re-enable rate_limit_enabled=True for Rule D dedup & staleness tests
+                st, _, rl_set2 = await call(
+                    "/api/settings",
+                    "PATCH",
+                    {"token_monitor": {"rate_limit_enabled": True}},
+                )
+                assert st == 200 and rl_set2["token_monitor"]["rate_limit_enabled"] is True, rl_set2
+
+                # 20b. Same host_sync with fresh 0% + old 87% (both orderings) across multiple rounds -> never alerts
+                fresh_zero = {
+                    "id": "win-codex-fresh-0",
+                    "host": "WIN_MIXED",
+                    "tool": "Codex",
+                    "status": "running",
+                    "meta": {
+                        "updated_iso": iso(t_rl + 35),
+                        "token_usage": {"total_tokens": 500_000, "effective_tokens": 50_000, "output_tokens": 5_000, "rate_limit_used_pct": 0.0},
+                    },
+                }
+                old_87 = {
+                    "id": "win-codex-old-87",
+                    "host": "WIN_MIXED",
+                    "tool": "Codex",
+                    "status": "idle",
+                    "meta": {
+                        "updated_iso": iso(t_rl - 22 * 3600),
+                        "token_usage": {"total_tokens": 900_000, "effective_tokens": 90_000, "output_tokens": 9_000, "rate_limit_used_pct": 87.0},
+                    },
+                }
+                for step_i in range(4):
+                    batch = [fresh_zero, old_87] if step_i % 2 == 0 else [old_87, fresh_zero]
+                    res = await hub.token_monitor.ingest_host_agents("WIN_MIXED", batch, now_epoch=t_rl + 40 + step_i * 8)
+                    assert not any(a["rule_id"].startswith("rate_limit_") for a in res), f"Mixed 0%/87% false alert on round {step_i}: {res}"
+
+                # 20c. Same host_sync with fresh 87% + older 0% -> alerts ONCE, older 0% must NOT clear cooldown
+                fresh_87 = {
+                    "id": "win-codex-fresh-87",
+                    "host": "WIN_MIXED_HI",
+                    "tool": "Codex",
+                    "status": "running",
+                    "meta": {
+                        "updated_iso": iso(t_rl + 95),
+                        "token_usage": {"total_tokens": 500_000, "effective_tokens": 50_000, "output_tokens": 5_000, "rate_limit_used_pct": 87.0},
+                    },
+                }
+                older_zero = {
+                    "id": "win-codex-older-0",
+                    "host": "WIN_MIXED_HI",
+                    "tool": "Codex",
+                    "status": "idle",
+                    "meta": {
+                        "updated_iso": iso(t_rl - 7200),
+                        "token_usage": {"total_tokens": 400_000, "effective_tokens": 40_000, "output_tokens": 4_000, "rate_limit_used_pct": 0.0},
+                    },
+                }
+                r_hi_0 = await hub.token_monitor.ingest_host_agents("WIN_MIXED_HI", [older_zero, fresh_87], now_epoch=t_rl + 100)
+                assert [a["rule_id"] for a in r_hi_0] == ["rate_limit_80"], r_hi_0
+                r_hi_1 = await hub.token_monitor.ingest_host_agents("WIN_MIXED_HI", [older_zero, fresh_87], now_epoch=t_rl + 108)
+                assert r_hi_1 == [], f"Older 0% session cleared cooldown and spammed: {r_hi_1}"
+                r_hi_2 = await hub.token_monitor.ingest_host_agents("WIN_MIXED_HI", [fresh_87, older_zero], now_epoch=t_rl + 116)
+                assert r_hi_2 == [], f"Cooldown failed on round 3: {r_hi_2}"
+
+                # 20d. Single stale idle session (>1h old) with 89% -> must NOT trigger rate_limit_80
+                stale_89 = {
+                    "id": "mac-codex-stale-89",
+                    "host": "MAC_STALE",
+                    "tool": "Codex",
+                    "status": "idle",
+                    "meta": {
+                        "updated_iso": iso(t_rl - 2 * 3600),
+                        "token_usage": {"total_tokens": 800_000, "effective_tokens": 80_000, "output_tokens": 8_000, "rate_limit_used_pct": 89.0},
+                    },
+                }
+                r_stale = await hub.token_monitor.ingest_host_agents("MAC_STALE", [stale_89], now_epoch=t_rl + 120)
+                assert r_stale == [], f"Stale >1h session should not trigger rate_limit alert: {r_stale}"
+            finally:
+                hub.token_monitor.notifier = orig_rl_notifier
+
+            print("ALL 20 END-TO-END TESTS PASSED!")
         finally:
             await srv.stop()
             db.close()

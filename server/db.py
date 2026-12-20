@@ -64,7 +64,7 @@ def sanitize_token_monitor(
         return base
     out = dict(base)
     out["pricing"] = _sanitize_pricing(raw.get("pricing"), base["pricing"])
-    for bkey in ("enabled", "daily_digest_enabled"):
+    for bkey in ("enabled", "rate_limit_enabled", "daily_digest_enabled"):
         if bkey in raw:
             out[bkey] = bool(raw[bkey])
     for key in ("bark_url", "bark_group", "webhook_url", "public_url", "last_digest_date"):

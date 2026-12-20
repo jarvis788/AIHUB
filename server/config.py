@@ -66,6 +66,7 @@ DEFAULT_TOKEN_MONITOR: Dict[str, Any] = {
     "unattended_auto_hops": 6,
     "global_effective_1h": 1_500_000,
     "global_total_1h": 60_000_000,
+    "rate_limit_enabled": True,
     "rate_limit_pcts": [80, 90, 95],
     "cooldown_minutes": 20,
     "daily_digest_enabled": False,
