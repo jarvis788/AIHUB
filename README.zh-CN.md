@@ -7,7 +7,7 @@
 </h3>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-38bdf8.svg?style=flat-square" alt="MIT License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg?style=flat-square" alt="MIT + NO CLAUDE License (MITNC-1.0)" /></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab.svg?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/Node.js-22.5%2B-339933.svg?style=flat-square" alt="Node.js 22.5+" />
   <img src="https://img.shields.io/badge/Dependencies-Zero-22c55e.svg?style=flat-square" alt="零依赖" />
@@ -234,6 +234,6 @@ node --test tests/new-chat.test.mjs tests/chat-form.test.mjs
 
 ---
 
-## 开源协议
+## 许可协议
 
-基于 [MIT License](LICENSE) 开源，欢迎 Star、Fork 和提交 Issue / PR！
+基于 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（`LicenseRef-MITNC-1.0`）发布，欢迎 Star、Fork 和提交 Issue / PR！
