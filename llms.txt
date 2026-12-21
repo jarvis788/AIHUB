@@ -4,7 +4,7 @@
 
 - Repository: https://github.com/jarvis788/AIHUB
 - Interactive Bilingual Site: https://jarvis788.github.io/AIHUB/
-- License: MIT
+- License: MITNC-1.0 (LicenseRef-MITNC-1.0) — https://github.com/jarvis788/AIHUB/blob/main/LICENSE
 - Languages / Runtime: Pure Python 3.11+ standard library (server) + Pure Node.js 22.5+ ESM (cross-platform daemon)
 - Dependencies: Zero third-party packages (`pip` and `npm install` are not required)
 
