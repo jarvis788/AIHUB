@@ -7,7 +7,7 @@
 </h3>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-38bdf8.svg?style=flat-square" alt="MIT License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg?style=flat-square" alt="MIT + NO CLAUDE License (MITNC-1.0)" /></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab.svg?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/Node.js-22.5%2B-339933.svg?style=flat-square" alt="Node.js 22.5+" />
   <img src="https://img.shields.io/badge/Dependencies-Zero-22c55e.svg?style=flat-square" alt="Zero Dependencies" />
@@ -259,11 +259,11 @@ AIHUB/
 ├── config.example.json     # Sanitized configuration template
 ├── Dockerfile              # Minimal python:3.11-slim container image
 ├── docker-compose.yml      # One-command Docker Compose setup
-└── LICENSE                 # MIT License
+└── LICENSE                 # MIT + NO CLAUDE License (MITNC-1.0)
 ```
 
 ---
 
 ## License
 
-Released under the [MIT License](LICENSE). Contributions, issues, and stars are warmly welcome!
+Released under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) (`LicenseRef-MITNC-1.0`). Contributions, issues, and stars are warmly welcome!
